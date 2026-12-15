@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { IndustrialSoundEngine } from '../audio/sound';
+import { ActivePlantEngineSpec, loadActiveEngineSpec } from '../engine/i4SpecStore';
 import {
   CargoPallet,
   MachineState,
@@ -24,6 +25,7 @@ export interface SimulationEvents {
 }
 
 export class FactorySimulation {
+  public activeSpec: ActivePlantEngineSpec = loadActiveEngineSpec();
   public linePowered = false;
   public lineSpeed = 1.0;
   public hopperCount = 2;
@@ -37,11 +39,11 @@ export class FactorySimulation {
 
   public readonly machines: MachineState[] = [
     {
-      id: 'press',
-      name: '800T 유압 스탬핑 프레스 #1',
-      shortName: '유압 프레스 #1',
-      position: new THREE.Vector3(-4.2, 0, -3.0),
-      interactPos: new THREE.Vector3(-4.2, 0, -0.8),
+      id: 'cnc',
+      name: 'OP-10 5축 CNC 보링 · 호닝 가공 셀',
+      shortName: 'OP-10 CNC 가공',
+      position: new THREE.Vector3(-5.4, 0, -3.0),
+      interactPos: new THREE.Vector3(-5.4, 0, -0.8),
       temp: 38,
       health: 100,
       fault: 'none',
@@ -49,11 +51,11 @@ export class FactorySimulation {
       isWorking: false,
     },
     {
-      id: 'welder',
-      name: '6축 아크 용접 로봇 셀 #2',
-      shortName: '용접 로봇 #2',
-      position: new THREE.Vector3(2.8, 0, -3.0),
-      interactPos: new THREE.Vector3(2.8, 0, -0.8),
+      id: 'assembly',
+      name: 'OP-30 크랭크 · 피스톤 · 16V 헤드 로봇 조립 셀',
+      shortName: 'OP-30 로봇 조립',
+      position: new THREE.Vector3(0.8, 0, -3.0),
+      interactPos: new THREE.Vector3(0.8, 0, -0.8),
       temp: 34,
       health: 100,
       fault: 'none',
@@ -61,11 +63,23 @@ export class FactorySimulation {
       isWorking: false,
     },
     {
-      id: 'quality',
-      name: '레이저 품질 검사 · 도장 부스 #3',
-      shortName: '품질 검사 부스',
-      position: new THREE.Vector3(9.2, 0, -3.0),
-      interactPos: new THREE.Vector3(9.2, 0, -0.8),
+      id: 'dressup',
+      name: 'OP-70 타이밍 · 흡배기 · 과급 드레스업 갠트리',
+      shortName: 'OP-70 드레스업',
+      position: new THREE.Vector3(6.4, 0, -3.0),
+      interactPos: new THREE.Vector3(6.4, 0, -0.8),
+      temp: 31,
+      health: 100,
+      fault: 'none',
+      cycleProgress: 0,
+      isWorking: false,
+    },
+    {
+      id: 'eol',
+      name: 'OP-80 EOL 콜드테스트 · 기밀 검사 부스',
+      shortName: 'OP-80 콜드테스트',
+      position: new THREE.Vector3(11.2, 0, -3.0),
+      interactPos: new THREE.Vector3(11.2, 0, -0.8),
       temp: 29,
       health: 100,
       fault: 'none',
@@ -79,9 +93,8 @@ export class FactorySimulation {
 
   private nextWorkpieceId = 1;
   private nextPalletId = 1;
-  private spawnTimer = 1.2;
-  private pressStampAnim = 0;
-  private weldSparkAccum = 0;
+  private spawnTimer = 1.0;
+  private sparkAccum = 0;
   private steamAccum = 0;
   private randomFaultCooldown = 28;
   private shiftCompletionShown = false;
@@ -93,8 +106,14 @@ export class FactorySimulation {
     private events: SimulationEvents,
   ) {}
 
+  public reloadCertifiedSpec(): ActivePlantEngineSpec {
+    this.activeSpec = loadActiveEngineSpec();
+    return this.activeSpec;
+  }
+
   public startSession(guidedShift: boolean): void {
-    // Clear existing dynamic meshes
+    this.reloadCertifiedSpec();
+
     for (const wp of this.workpieces) {
       this.world.group.remove(wp.mesh);
     }
@@ -124,11 +143,11 @@ export class FactorySimulation {
       m.isWorking = false;
     }
 
-    // Spawn initial Raw Steel Pallets at West Dock
+    // Spawn initial Raw A356-T6 Aluminum Block Casting Pallets at West Inbound Dock
     this.spawnPallet('raw_steel', -15.6, 8.2);
     this.spawnPallet('raw_steel', -15.6, 11.4);
 
-    // Spawn 1 ready Finished Machinery Pallet at East Outbound Staging Pad so shipping bay is immediately engaging too
+    // Spawn 1 ready EOL-Passed I4 Engine Shipping Skid in Free Ops
     if (!guidedShift) {
       this.spawnPallet('finished_goods', 14.8, -0.8);
     }
@@ -144,36 +163,38 @@ export class FactorySimulation {
     this.phase = next;
     this.sound.playObjectiveChime();
 
+    const specShort = this.activeSpec.engineCode;
+
     if (next === 'boot_line') {
       this.events.onMissionChanged(
-        'SHIFT OBJECTIVE 01 / 04',
-        '현장 주 제어반으로 이동해 <span class="hl-yellow">[E] 주 조립 라인</span> 전원을 투입하거나 <span class="hl-cyan">[TAB] 관제 콘솔</span>에서 가동하십시오.',
+        'I4 SHIFT OBJECTIVE 01 / 04',
+        `현장 주 제어반으로 이동해 <span class="hl-yellow">[E] ${specShort} 가공·조립 라인</span> 전원을 투입하거나 <span class="hl-cyan">[TAB] 관제 콘솔</span>에서 가동하십시오.`,
       );
     } else if (next === 'forklift_supply') {
       this.events.onMissionChanged(
-        'SHIFT OBJECTIVE 02 / 04',
-        '입고 도크의 <span class="hl-cyan">지게차 [F]</span>에 탑승해 <span class="hl-green">강철 빌렛 팔레트</span>를 적재하고 <span class="hl-yellow">투입 호퍼</span>로 운반하십시오.',
+        'I4 SHIFT OBJECTIVE 02 / 04',
+        '입고 도크의 <span class="hl-cyan">지게차 [F]</span>에 탑승해 <span class="hl-green">알루미늄 주조 실린더 블록 팔레트</span>를 적재하고 <span class="hl-yellow">OP-10 투입 호퍼</span>로 운반하십시오.',
       );
     } else if (next === 'resolve_incident') {
       this.events.onMissionChanged(
-        'SHIFT OBJECTIVE 03 / 04',
-        '설비 경보 발생! <span class="hl-red">이상 발생 설비</span> 제어반에서 현장 수리([E])하거나 <span class="hl-cyan">2층 관제실 / SCADA</span>에서 복구하십시오.',
+        'I4 SHIFT OBJECTIVE 03 / 04',
+        '가공 설비 경보 발생! <span class="hl-red">OP-10 CNC 스핀들 과열 셀</span>에서 현장 냉각 정비([E])하거나 <span class="hl-cyan">2층 관제실 / SCADA</span>에서 복구하십시오.',
       );
     } else if (next === 'ship_quota') {
       this.events.onMissionChanged(
-        'SHIFT OBJECTIVE 04 / 04',
-        `라인 우측에 적재된 <span class="hl-yellow">완제품 팔레트</span>를 <span class="hl-green">출하 트럭 도크</span>로 운반하여 할당량(${this.quotaTarget}대)을 완수하십시오.`,
+        'I4 SHIFT OBJECTIVE 04 / 04',
+        `OP-80 콜드테스트를 통과한 <span class="hl-yellow">${specShort} 완조립 엔진 스키드</span>를 <span class="hl-green">출하 트럭 도크</span>로 운반해 할당량(${this.quotaTarget}기)을 완수하십시오.`,
       );
     } else {
       this.events.onMissionChanged(
-        'FREE OPERATIONS // PLANT 04',
-        '자유 교대 근무 중 — <span class="hl-green">원자재 보충</span>, <span class="hl-red">설비 과열·걸림 정비</span>, <span class="hl-yellow">완제품 출하</span>로 수익을 극대화하십시오.',
+        `FREE OPS // ${specShort}`,
+        'I4 엔진 양산 자유 근무 중 — <span class="hl-green">알루미늄 블록 보충</span>, <span class="hl-red">CNC·로봇 정비</span>, <span class="hl-yellow">완조립 엔진 출하</span>로 수익을 극대화하십시오.',
       );
     }
   }
 
   public spawnPallet(kind: PalletKind, x: number, z: number): CargoPallet {
-    const mesh = this.world.createCargoPalletMesh(kind);
+    const mesh = this.world.createCargoPalletMesh(kind, this.activeSpec.aspiration);
     mesh.position.set(x, 0, z);
     this.world.group.add(mesh);
 
@@ -213,11 +234,10 @@ export class FactorySimulation {
   public deliverRawUnitsToHopper(units: number): void {
     this.hopperCount = Math.min(12, this.hopperCount + units);
     this.sound.playCargoClank();
-    this.addRevenue(250 * units);
+    this.addRevenue(300 * units);
     this.ensureRawDockSupply();
 
     if (this.phase === 'forklift_supply') {
-      // Advance to Stage 3: trigger a dramatic industrial fault to teach repair / SCADA response!
       this.triggerDrillFault('overheat');
       this.setPhase('resolve_incident');
     }
@@ -227,7 +247,10 @@ export class FactorySimulation {
     this.shippedCount += 1;
     this.sound.playCargoClank();
     this.particles.emitDispatchBurst(new THREE.Vector3(14.5, 0.8, 9.5));
-    this.addRevenue(2400);
+
+    // Higher unit margin for R&D Lab certified custom engine specs!
+    const payout = this.activeSpec.fromLabCertification ? 4200 : 3600;
+    this.addRevenue(payout);
 
     if (
       this.guidedMode &&
@@ -247,28 +270,27 @@ export class FactorySimulation {
     }
   }
 
-  public repairMachine(id: 'press' | 'welder'): boolean {
+  public repairMachine(id: 'cnc' | 'assembly'): boolean {
     const m = this.machines.find((item) => item.id === id);
     if (!m) return false;
 
     const hadFault = m.fault !== 'none' || m.temp > 70;
     m.fault = 'none';
-    if (id === 'press') {
-      m.temp = Math.max(36, m.temp - 42);
+    if (id === 'cnc') {
+      m.temp = Math.max(36, m.temp - 44);
     }
     m.health = Math.min(100, m.health + 25);
 
     if (hadFault) {
       this.repairsCompleted += 1;
       this.sound.playRepairDone();
-      this.addRevenue(350);
+      this.addRevenue(450);
     }
 
     if (
       this.phase === 'resolve_incident' &&
       this.machines.every((mach) => mach.fault === 'none')
     ) {
-      // Ensure at least 1 finished pallet is ready or nearly ready so Phase 4 flows smoothly
       const readyFinished = this.pallets.filter(
         (p) => p.kind === 'finished_goods' && !p.pickedUp,
       ).length;
@@ -282,29 +304,29 @@ export class FactorySimulation {
   }
 
   public triggerDrillFault(prefer?: 'overheat' | 'jam'): void {
-    const press = this.machines.find((m) => m.id === 'press')!;
-    const welder = this.machines.find((m) => m.id === 'welder')!;
+    const cnc = this.machines.find((m) => m.id === 'cnc')!;
+    const assembly = this.machines.find((m) => m.id === 'assembly')!;
 
     if (prefer === 'overheat' || (!prefer && Math.random() < 0.55)) {
-      press.temp = 99;
-      press.fault = 'overheat';
+      cnc.temp = 99;
+      cnc.fault = 'overheat';
     } else {
-      welder.fault = Math.random() < 0.6 ? 'jam' : 'calibration';
+      assembly.fault = Math.random() < 0.6 ? 'jam' : 'calibration';
     }
   }
 
   public getActiveFaultMessage(): string | null {
-    const press = this.machines.find((m) => m.id === 'press')!;
-    const welder = this.machines.find((m) => m.id === 'welder')!;
+    const cnc = this.machines.find((m) => m.id === 'cnc')!;
+    const assembly = this.machines.find((m) => m.id === 'assembly')!;
 
-    if (press.fault === 'overheat') {
-      return '경보: #1 800T 유압 프레스 과열 정지 — 현장 냉각 밸브 조작([E]) 또는 관제 냉각 분사 필요';
+    if (cnc.fault === 'overheat') {
+      return '경보: OP-10 5축 CNC 보링 스핀들 과열 정지 — 현장 절삭유 냉각([E]) 또는 관제 냉각 분사 필요';
     }
-    if (welder.fault === 'jam') {
-      return '경보: #2 용접 로봇 셀 컨베이어 걸림 — 현장 제어반([E]) 또는 관제 원격 리셋 필요';
+    if (assembly.fault === 'jam') {
+      return '경보: OP-30 16V 헤드 볼트 너트러너 토크 걸림 — 현장 제어반([E]) 또는 관제 원격 리셋 필요';
     }
-    if (welder.fault === 'calibration') {
-      return '경보: #2 6축 용접 토치 서보 오차 발생 — 즉시 캘리브레이션 리셋 필요';
+    if (assembly.fault === 'calibration') {
+      return '경보: OP-30 크랭크·피스톤 조립 로봇 위상 오차 — 즉시 원점 캘리브레이션 리셋 필요';
     }
     return null;
   }
@@ -314,18 +336,16 @@ export class FactorySimulation {
     forkliftLoadedKind: PalletKind | null;
     operatorCarryingKind: PalletKind | null;
   }): WaypointInfo | null {
-    // Priority 1: Active Machine Fault always highlights red!
     const faulted = this.machines.find((m) => m.fault !== 'none');
     if (faulted) {
       return {
         x: faulted.interactPos.x,
         z: faulted.interactPos.z,
         color: 'red',
-        label: `${faulted.shortName} 수리`,
+        label: `${faulted.shortName} 정비`,
       };
     }
 
-    // Priority 2: Carrying cargo -> direct player straight to the right drop-off zone!
     const carried = params.inForklift
       ? params.forkliftLoadedKind
       : params.operatorCarryingKind;
@@ -335,7 +355,7 @@ export class FactorySimulation {
         x: -11.4,
         z: 0.45,
         color: 'green',
-        label: '원자재 투입 호퍼 하역',
+        label: 'OP-10 주조 블록 투입 호퍼',
       };
     }
     if (carried === 'finished_goods') {
@@ -343,17 +363,16 @@ export class FactorySimulation {
         x: 14.2,
         z: 9.5,
         color: 'yellow',
-        label: '출하 트럭 도크 하역',
+        label: '완조립 I4 엔진 출하 도크',
       };
     }
 
-    // Priority 3: Mission Phase Objectives
     if (this.phase === 'boot_line' && !this.linePowered) {
       return {
-        x: -7.8,
+        x: -8.2,
         z: -0.75,
         color: 'yellow',
-        label: '주 생산 라인 제어반',
+        label: '주 I4 엔진 라인 제어반',
       };
     }
 
@@ -364,7 +383,7 @@ export class FactorySimulation {
           x: rawPal.position.x,
           z: rawPal.position.z,
           color: 'green',
-          label: '원자재 팔레트 적재',
+          label: '알루미늄 블록 팔레트 적재',
         };
       }
     }
@@ -375,7 +394,7 @@ export class FactorySimulation {
         x: finishedPal.position.x,
         z: finishedPal.position.z,
         color: 'yellow',
-        label: '완제품 팔레트 상차',
+        label: '완조립 I4 엔진 스키드 상차',
       };
     }
 
@@ -384,7 +403,7 @@ export class FactorySimulation {
         x: 14.2,
         z: -0.8,
         color: 'cyan',
-        label: '완제품 생산 출고 대기',
+        label: 'OP-80 완조립 엔진 출고 대기',
       };
     }
 
@@ -403,35 +422,38 @@ export class FactorySimulation {
 
   public update(dt: number): {
     effectiveBeltSpeed: number;
-    welderActive: boolean;
-    pressOverheated: boolean;
-    welderFaulted: boolean;
+    cncWorking: boolean;
+    cncOverheated: boolean;
+    assemblyFaulted: boolean;
+    assemblyWorking: boolean;
+    dressupWorking: boolean;
+    eolWorking: boolean;
     outboundReadyCount: number;
   } {
     this.elapsedSeconds += dt;
 
-    const press = this.machines.find((m) => m.id === 'press')!;
-    const welder = this.machines.find((m) => m.id === 'welder')!;
+    const cnc = this.machines.find((m) => m.id === 'cnc')!;
+    const assembly = this.machines.find((m) => m.id === 'assembly')!;
+    const dressup = this.machines.find((m) => m.id === 'dressup')!;
+    const eol = this.machines.find((m) => m.id === 'eol')!;
 
-    // Passive thermal & fault degradation dynamics
-    if (press.fault === 'overheat') {
-      press.health = Math.max(25, press.health - dt * 1.4);
+    if (cnc.fault === 'overheat') {
+      cnc.health = Math.max(25, cnc.health - dt * 1.4);
       this.steamAccum += dt;
       if (this.steamAccum > 0.14) {
         this.steamAccum = 0;
-        this.particles.emitOverheatSteam(new THREE.Vector3(-4.2, 2.7, -3.0), 3);
+        this.particles.emitOverheatSteam(new THREE.Vector3(-5.4, 2.7, -3.0), 3);
       }
     } else {
       const coolRate = this.linePowered ? 1.8 : 4.2;
-      press.temp = Math.max(32, press.temp - dt * coolRate);
+      cnc.temp = Math.max(32, cnc.temp - dt * coolRate);
     }
 
-    if (welder.fault !== 'none') {
-      welder.health = Math.max(25, welder.health - dt * 1.2);
+    if (assembly.fault !== 'none') {
+      assembly.health = Math.max(25, assembly.health - dt * 1.2);
     }
 
-    // Periodic random incidents during active production (Free Ops or High Overdrive)
-    const anyFault = press.fault !== 'none' || welder.fault !== 'none';
+    const anyFault = cnc.fault !== 'none' || assembly.fault !== 'none';
     if (
       this.linePowered &&
       !anyFault &&
@@ -445,108 +467,161 @@ export class FactorySimulation {
       }
     }
 
-    // Press Ram Stamping Animation
-    if (this.pressStampAnim > 0) {
-      this.pressStampAnim = Math.max(0, this.pressStampAnim - dt * 2.6);
-      const slam = Math.sin(this.pressStampAnim * Math.PI);
-      this.world.pressRam.position.y = 2.15 - slam * 1.02;
-    } else {
-      this.world.pressRam.position.y = 2.15;
-    }
-
-    // Spawn new raw billet from Hopper onto Conveyor
+    // Spawn raw A356-T6 aluminum cylinder block casting onto transfer conveyor
     if (this.linePowered && !anyFault && this.hopperCount > 0) {
       this.spawnTimer -= dt * this.lineSpeed;
-      const entryBlocked = this.workpieces.some((w) => w.progress < 0.22);
+      const entryBlocked = this.workpieces.some((w) => w.progress < 0.21);
       if (this.spawnTimer <= 0 && !entryBlocked) {
         this.hopperCount -= 1;
-        this.spawnTimer = 4.2;
-        const mesh = this.world.createWorkpieceMesh('raw_billet');
+        this.spawnTimer = 4.0;
+        const mesh = this.world.createWorkpieceMesh(
+          'raw_block_casting',
+          this.activeSpec.aspiration,
+        );
         this.world.group.add(mesh);
         this.workpieces.push({
           id: this.nextWorkpieceId++,
           progress: 0,
-          stage: 'raw_billet',
-          processedPress: false,
-          processedWelder: false,
-          processedQuality: false,
+          stage: 'raw_block_casting',
+          processedCnc: false,
+          processedAssembly: false,
+          processedDressUp: false,
+          processedEol: false,
+          cycleHold: 0,
           mesh,
         });
       }
     }
 
-    // Advance workpieces along conveyor (x = -10.2 to +12.8)
+    // Advance engine blocks along conveyor (x = -10.2 to +13.0 -> 23.2m span)
     const startX = -10.2;
-    const endX = 12.8;
-    welder.isWorking = false;
-    press.isWorking = false;
+    const endX = 13.0;
+    cnc.isWorking = false;
+    assembly.isWorking = false;
+    dressup.isWorking = false;
+    eol.isWorking = false;
 
     const completed: WorkpieceItem[] = [];
 
-    for (let i = 0; i < this.workpieces.length; i++) {
-      const wp = this.workpieces[i];
-
-      // Prevent colliding into workpiece ahead
+    for (const wp of this.workpieces) {
       const ahead = this.workpieces.find(
-        (other) => other.id !== wp.id && other.progress > wp.progress && other.progress - wp.progress < 0.17,
+        (other) =>
+          other.id !== wp.id &&
+          other.progress > wp.progress &&
+          other.progress - wp.progress < 0.16,
       );
 
       let holdAtStation = false;
 
-      // Station 1: Hydraulic Press at progress ~ 0.26 (x ~ -4.2)
-      if (!wp.processedPress && wp.progress >= 0.255) {
-        if (press.fault !== 'none') {
+      // OP-10: 5-Axis CNC Bore Honing & Deck Milling at progress ~ 0.207 (x ~ -5.4)
+      if (!wp.processedCnc && wp.progress >= 0.195 && wp.progress <= 0.23) {
+        if (cnc.fault !== 'none') {
           holdAtStation = true;
         } else {
-          wp.processedPress = true;
-          wp.stage = 'stamped_chassis';
-          this.world.applyWorkpieceStageVisual(wp.mesh, wp.stage);
-          this.pressStampAnim = 1.0;
-          press.isWorking = true;
-          press.temp = Math.min(105, press.temp + (this.lineSpeed > 1.2 ? 17 : 10));
-          if (press.temp >= 96) {
-            press.fault = 'overheat';
-          }
-          this.sound.playPressImpact();
-          this.events.onCameraShake(0.16);
-        }
-      }
-
-      // Station 2: 6-Axis Welding Robot at progress ~ 0.565 (x ~ +2.8)
-      if (!wp.processedWelder && wp.progress >= 0.54 && wp.progress <= 0.59) {
-        if (welder.fault !== 'none') {
-          holdAtStation = true;
-        } else {
-          welder.isWorking = true;
+          cnc.isWorking = true;
           wp.cycleHold = (wp.cycleHold ?? 0) + dt * this.lineSpeed;
-          holdAtStation = wp.cycleHold < 0.95;
+          holdAtStation = wp.cycleHold < 0.85;
 
-          this.weldSparkAccum += dt;
-          if (this.weldSparkAccum > 0.07) {
-            this.weldSparkAccum = 0;
-            const sparkPos = new THREE.Vector3();
-            this.world.robotTorchTip.getWorldPosition(sparkPos);
-            this.particles.emitWeldingSparks(sparkPos, 7);
+          this.sparkAccum += dt;
+          if (this.sparkAccum > 0.1) {
+            this.sparkAccum = 0;
+            this.particles.emitWeldingSparks(new THREE.Vector3(-5.4, 1.45, -3.0), 4);
             this.sound.playWeldCrackle();
           }
 
           if (!holdAtStation) {
-            wp.processedWelder = true;
-            wp.stage = 'welded_module';
-            this.world.applyWorkpieceStageVisual(wp.mesh, wp.stage);
+            wp.processedCnc = true;
+            wp.cycleHold = 0;
+            wp.stage = 'machined_block';
+            this.world.applyWorkpieceStageVisual(
+              wp.mesh,
+              wp.stage,
+              this.activeSpec.aspiration,
+            );
+            cnc.temp = Math.min(105, cnc.temp + (this.lineSpeed > 1.2 ? 16 : 9));
+            if (cnc.temp >= 96) {
+              cnc.fault = 'overheat';
+            }
+            this.sound.playPressImpact();
+            this.events.onCameraShake(0.08);
           }
         }
       }
 
-      // Station 3: Quality & Coating Booth at progress ~ 0.84 (x ~ +9.2)
-      if (!wp.processedQuality && wp.progress >= 0.84) {
-        wp.processedQuality = true;
-        wp.stage = 'finished_unit';
-        this.world.applyWorkpieceStageVisual(wp.mesh, wp.stage);
+      // OP-30: 6-Axis Crank, Pistons & 16V Cylinder Head Assembly at progress ~ 0.474 (x ~ +0.8)
+      if (!wp.processedAssembly && wp.progress >= 0.46 && wp.progress <= 0.5) {
+        if (assembly.fault !== 'none') {
+          holdAtStation = true;
+        } else {
+          assembly.isWorking = true;
+          wp.cycleHold = (wp.cycleHold ?? 0) + dt * this.lineSpeed;
+          holdAtStation = wp.cycleHold < 0.9;
+
+          this.sparkAccum += dt;
+          if (this.sparkAccum > 0.08) {
+            this.sparkAccum = 0;
+            const tipPos = new THREE.Vector3();
+            this.world.robotToolTip.getWorldPosition(tipPos);
+            this.particles.emitWeldingSparks(tipPos, 5);
+            this.sound.playWeldCrackle();
+          }
+
+          if (!holdAtStation) {
+            wp.processedAssembly = true;
+            wp.cycleHold = 0;
+            wp.stage = 'long_block_assy';
+            this.world.applyWorkpieceStageVisual(
+              wp.mesh,
+              wp.stage,
+              this.activeSpec.aspiration,
+            );
+            this.sound.playCargoClank();
+          }
+        }
+      }
+
+      // OP-70: Timing Drive, Intake GDI & Turbo/NA Dress-Up Gantry at progress ~ 0.715 (x ~ +6.4)
+      if (!wp.processedDressUp && wp.progress >= 0.7 && wp.progress <= 0.74) {
+        dressup.isWorking = true;
+        wp.cycleHold = (wp.cycleHold ?? 0) + dt * this.lineSpeed;
+        holdAtStation = wp.cycleHold < 0.55;
+
+        if (!holdAtStation) {
+          wp.processedDressUp = true;
+          wp.cycleHold = 0;
+          wp.stage = 'dressed_i4_engine';
+          this.world.applyWorkpieceStageVisual(
+            wp.mesh,
+            wp.stage,
+            this.activeSpec.aspiration,
+          );
+        }
+      }
+
+      // OP-80: EOL Cold-Test Spin & Compression Leak Inspection at progress ~ 0.922 (x ~ +11.2)
+      if (!wp.processedEol && wp.progress >= 0.905 && wp.progress <= 0.945) {
+        eol.isWorking = true;
+        wp.cycleHold = (wp.cycleHold ?? 0) + dt * this.lineSpeed;
+        holdAtStation = wp.cycleHold < 0.65;
+
+        const pulley = wp.mesh.getObjectByName('spin_pulley');
+        if (pulley) pulley.rotation.x += dt * 32;
+
+        if (!holdAtStation) {
+          wp.processedEol = true;
+          wp.cycleHold = 0;
+          wp.stage = 'tested_i4_engine';
+          this.world.applyWorkpieceStageVisual(
+            wp.mesh,
+            wp.stage,
+            this.activeSpec.aspiration,
+          );
+          this.sound.playObjectiveChime();
+        }
       }
 
       if (this.linePowered && !holdAtStation && !ahead && !anyFault) {
-        wp.progress += dt * 0.082 * this.lineSpeed;
+        wp.progress += dt * 0.088 * this.lineSpeed;
       }
 
       const wx = THREE.MathUtils.lerp(startX, endX, Math.min(1, wp.progress));
@@ -557,7 +632,7 @@ export class FactorySimulation {
       }
     }
 
-    // Convert finished conveyor items into outbound pallets at Staging Pad
+    // Offload EOL-Passed I4 Engines onto Engine Shipping Cradles at Staging Pad
     for (const done of completed) {
       this.world.group.remove(done.mesh);
       this.workpieces = this.workpieces.filter((w) => w.id !== done.id);
@@ -568,7 +643,7 @@ export class FactorySimulation {
       const slotRow = existingReady % 3;
       const slotCol = Math.floor(existingReady / 3) % 2;
       this.spawnPallet('finished_goods', 14.3 + slotCol * 1.6, -2.2 + slotRow * 1.45);
-      this.addRevenue(600);
+      this.addRevenue(850);
     }
 
     const outboundReadyCount = this.pallets.filter(
@@ -578,16 +653,13 @@ export class FactorySimulation {
     const beltRunning = this.linePowered && !anyFault;
     return {
       effectiveBeltSpeed: beltRunning ? this.lineSpeed : 0,
-      welderActive: welder.isWorking,
-      pressOverheated: press.fault === 'overheat',
-      welderFaulted: welder.fault !== 'none',
+      cncWorking: cnc.isWorking,
+      cncOverheated: cnc.fault === 'overheat',
+      assemblyFaulted: assembly.fault !== 'none',
+      assemblyWorking: assembly.isWorking,
+      dressupWorking: dressup.isWorking,
+      eolWorking: eol.isWorking,
       outboundReadyCount,
     };
-  }
-}
-
-declare module '../types' {
-  interface WorkpieceItem {
-    cycleHold?: number;
   }
 }

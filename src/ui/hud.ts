@@ -1,3 +1,4 @@
+import { ActivePlantEngineSpec } from '../engine/i4SpecStore';
 import {
   CameraMode,
   CargoPallet,
@@ -517,6 +518,30 @@ export class HudController {
     this.subtitleEl.innerHTML = htmlSubtitle;
   }
 
+  public setActiveEngineSpec(spec: ActivePlantEngineSpec): void {
+    const badgeEl = document.getElementById('intro-spec-badge');
+    const codeEl = document.getElementById('intro-spec-code');
+    const statsEl = document.getElementById('intro-spec-stats');
+    const scadaSpecEl = document.getElementById('scada-active-spec');
+
+    const aspLabel = spec.aspiration === 'turbo' ? 'TWIN-SCROLL TURBO' : 'NATURALLY ASPIRATED';
+    if (badgeEl) {
+      badgeEl.textContent = spec.fromLabCertification
+        ? 'R&D 연구소 양산 인증 스펙 이관됨'
+        : 'OEM 표준 기준 스펙 (연구소에서 커스텀 인증 가능)';
+      badgeEl.classList.toggle('is-certified', spec.fromLabCertification);
+    }
+    if (codeEl) {
+      codeEl.textContent = `${spec.engineCode} (${aspLabel})`;
+    }
+    if (statsEl) {
+      statsEl.textContent = `${spec.displacementCc.toLocaleString()}cc (${spec.boreMm}×${spec.strokeMm}mm) · ${spec.peakPowerPs} PS / ${spec.peakTorqueNm} Nm`;
+    }
+    if (scadaSpecEl) {
+      scadaSpecEl.textContent = `${spec.engineCode} · ${spec.peakPowerPs} PS / ${spec.peakTorqueNm} Nm`;
+    }
+  }
+
   public updateCameraUi(mode: CameraMode, elapsedSeconds: number): void {
     const isCctv = mode.startsWith('cctv_');
     this.cctvOverlayEl.classList.toggle('hidden', !isCctv);
@@ -525,10 +550,10 @@ export class HudController {
       chase_near: '3인칭 근접',
       chase_far: '3인칭 광각',
       tactical_high: '쿼터뷰',
-      cctv_1: 'CAM 01 // MAIN ASSEMBLY LINE',
-      cctv_2: 'CAM 02 // 800T HYDRAULIC PRESS',
-      cctv_3: 'CAM 03 // 6-AXIS WELDING CELL',
-      cctv_4: 'CAM 04 // LOGISTICS & SHIPPING DOCK',
+      cctv_1: 'CAM 01 // I4 ENGINE ASSEMBLY LINE',
+      cctv_2: 'CAM 02 // OP-10 5-AXIS CNC HONING',
+      cctv_3: 'CAM 03 // OP-30 16V HEAD ROBOT CELL',
+      cctv_4: 'CAM 04 // OP-80 EOL COLD-TEST & DOCK',
     };
 
     this.camModeShortEl.textContent = isCctv ? mode.toUpperCase().replace('_', ' ') : names[mode];
@@ -541,7 +566,7 @@ export class HudController {
       const secs = Math.floor(elapsedSeconds % 60)
         .toString()
         .padStart(2, '0');
-      this.cctvTimeEl.textContent = `PLANT-04 // SHIFT 01:${mins}:${secs}`;
+      this.cctvTimeEl.textContent = `PLANT-04 I4 // SHIFT 01:${mins}:${secs}`;
     }
 
     document.querySelectorAll<HTMLButtonElement>('.cctv-select-btn').forEach((btn) => {
@@ -578,18 +603,17 @@ export class HudController {
     const avgHealth =
       params.machines.reduce((acc, m) => acc + m.health, 0) /
       Math.max(1, params.machines.length);
-    const press = params.machines.find((m) => m.id === 'press');
-    const welder = params.machines.find((m) => m.id === 'welder');
-    const pressHeatPct = press ? Math.min(100, Math.max(8, ((press.temp - 25) / 80) * 100)) : 25;
+    const cnc = params.machines.find((m) => m.id === 'cnc');
+    const assembly = params.machines.find((m) => m.id === 'assembly');
+    const cncHeatPct = cnc ? Math.min(100, Math.max(8, ((cnc.temp - 25) / 80) * 100)) : 25;
     const quotaPct = Math.min(100, (params.shippedCount / Math.max(1, params.quotaTarget)) * 100);
 
     this.barHealthEl.style.width = `${avgHealth.toFixed(0)}%`;
-    this.barHeatEl.style.width = `${pressHeatPct.toFixed(0)}%`;
+    this.barHeatEl.style.width = `${cncHeatPct.toFixed(0)}%`;
     this.barHeatEl.style.backgroundColor =
-      press && press.temp > 82 ? '#df4b40' : '#e5a93c';
+      cnc && cnc.temp > 82 ? '#df4b40' : '#e5a93c';
     this.barQuotaEl.style.width = `${quotaPct.toFixed(0)}%`;
 
-    // Fault Alert Banner
     if (params.activeFaultMessage) {
       this.faultBannerEl.classList.remove('hidden');
       this.faultTextEl.textContent = params.activeFaultMessage;
@@ -597,40 +621,41 @@ export class HudController {
       this.faultBannerEl.classList.add('hidden');
     }
 
-    // SCADA Sync
     this.scadaPowerBtn.textContent = params.linePowered
-      ? '주 생산 라인 가동 중 (ON)'
-      : '주 생산 라인 정지됨 (OFF — 클릭하여 가동)';
+      ? 'I4 엔진 생산 라인 가동 중 (ON)'
+      : 'I4 엔진 생산 라인 정지됨 (OFF — 클릭하여 가동)';
     this.scadaPowerBtn.classList.toggle('power-on', params.linePowered);
     this.scadaPowerBtn.classList.toggle('power-off', !params.linePowered);
 
-    if (press) {
-      const pStatus =
-        press.fault === 'overheat'
-          ? '과열 경보!'
-          : press.temp > 78
-            ? '고온 주의'
-            : '정상 가동';
-      this.scadaPressMetricEl.textContent = `${press.temp.toFixed(0)}°C · ${pStatus}`;
+    if (cnc) {
+      const cStatus =
+        cnc.fault === 'overheat'
+          ? '스핀들 과열 경보!'
+          : cnc.isWorking
+            ? '보어 호닝 가공 중'
+            : cnc.temp > 78
+              ? '고온 주의'
+              : '정상 대기';
+      this.scadaPressMetricEl.textContent = `${cnc.temp.toFixed(0)}°C · ${cStatus}`;
       this.scadaPressMetricEl.style.color =
-        press.fault !== 'none' ? '#df4b40' : '#adb6c2';
+        cnc.fault !== 'none' ? '#df4b40' : '#adb6c2';
     }
 
-    if (welder) {
-      const wStatus =
-        welder.fault === 'jam'
-          ? '컨베이어 걸림!'
-          : welder.fault === 'calibration'
-            ? '서보 오차 경보!'
-            : welder.isWorking
-              ? '아크 용접 중'
+    if (assembly) {
+      const aStatus =
+        assembly.fault === 'jam'
+          ? '너트러너 토크 걸림!'
+          : assembly.fault === 'calibration'
+            ? '서보 위상 오차!'
+            : assembly.isWorking
+              ? '크랭크·16V 헤드 조립 중'
               : '대기 · 정상';
-      this.scadaWelderMetricEl.textContent = wStatus;
+      this.scadaWelderMetricEl.textContent = aStatus;
       this.scadaWelderMetricEl.style.color =
-        welder.fault !== 'none' ? '#df4b40' : '#adb6c2';
+        assembly.fault !== 'none' ? '#df4b40' : '#adb6c2';
     }
 
-    this.scadaCargoMetricEl.textContent = `호퍼 ${params.hopperCount} · 출하대기 ${params.outboundReadyCount}`;
+    this.scadaCargoMetricEl.textContent = `블록 호퍼 ${params.hopperCount} · 출하대기 ${params.outboundReadyCount}`;
   }
 
   public showShiftComplete(stats: {
@@ -851,12 +876,13 @@ export class HudController {
 
   private resolveZoneName(x: number, z: number): string {
     if (z < -9.5 && Math.abs(x) < 7.5) return '2층 중앙 관제실';
-    if (x < -11.5 && z > 4) return '원자재 입고 도크';
-    if (x > 11.5 && z > 3.5) return '완제품 출하 베이';
-    if (x < -8.5 && z < 2) return '원자재 투입 호퍼';
-    if (x >= -8.5 && x < -0.5 && Math.abs(z + 3) < 5) return '800T 유압 프레스 셀';
-    if (x >= -0.5 && x < 7 && Math.abs(z + 3) < 5) return '6축 용접 로봇 라인';
-    if (x >= 7 && Math.abs(z + 3) < 5) return '품질 검사 · 패킹 셀';
+    if (x < -11.5 && z > 4) return '주조 블록 입고 도크';
+    if (x > 11.5 && z > 3.5) return 'I4 엔진 출하 베이';
+    if (x < -8.5 && z < 2) return 'OP-10 블록 투입 호퍼';
+    if (x >= -8.5 && x < -2.0 && Math.abs(z + 3) < 5) return 'OP-10 5축 CNC 보링 셀';
+    if (x >= -2.0 && x < 4.0 && Math.abs(z + 3) < 5) return 'OP-30 16V 헤드 로봇 조립';
+    if (x >= 4.0 && x < 9.0 && Math.abs(z + 3) < 5) return 'OP-70 터보·흡배기 드레스업';
+    if (x >= 9.0 && Math.abs(z + 3) < 5) return 'OP-80 EOL 콜드테스트';
     return '지게차 주 물류 통로';
   }
 }

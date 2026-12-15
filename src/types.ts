@@ -9,7 +9,7 @@ export type CameraMode =
   | 'cctv_3'
   | 'cctv_4';
 
-export type MachineId = 'press' | 'welder' | 'conveyor' | 'quality';
+export type MachineId = 'cnc' | 'assembly' | 'dressup' | 'eol';
 
 export type FaultType = 'none' | 'overheat' | 'jam' | 'calibration';
 
@@ -26,15 +26,22 @@ export interface MachineState {
   isWorking: boolean;
 }
 
-export type WorkpieceStage = 'raw_billet' | 'stamped_chassis' | 'welded_module' | 'finished_unit';
+export type WorkpieceStage =
+  | 'raw_block_casting'
+  | 'machined_block'
+  | 'long_block_assy'
+  | 'dressed_i4_engine'
+  | 'tested_i4_engine';
 
 export interface WorkpieceItem {
   id: number;
-  progress: number; // 0..1 along conveyor line (x = -10.2 to +12.4)
+  progress: number; // 0..1 along conveyor line (x = -10.2 to +12.8)
   stage: WorkpieceStage;
-  processedPress: boolean;
-  processedWelder: boolean;
-  processedQuality: boolean;
+  processedCnc: boolean;
+  processedAssembly: boolean;
+  processedDressUp: boolean;
+  processedEol: boolean;
+  cycleHold?: number;
   mesh: THREE.Group;
 }
 

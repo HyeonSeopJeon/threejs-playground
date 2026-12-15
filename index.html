@@ -8,9 +8,9 @@
     />
     <meta
       name="description"
-      content="Three.js 기반 3인칭 중공업 조립 공장 오퍼레이터 시뮬레이션 — 현장 캐릭터 조작, 지게차 물류 운송, 돌발 설비 수리 및 중앙 관제실 CCTV/SCADA 하이브리드 웹앱"
+      content="Three.js 기반 PLANT 04 직렬 4기통(I4 2.0L DOHC 16V) 엔진 CNC 가공·로봇 조립 공장 오퍼레이터 시뮬레이션"
     />
-    <title>PLANT 04 // 중공업 오퍼레이터 시뮬레이션</title>
+    <title>PLANT 04 // I4 엔진 가공·조립 공장 시뮬레이션</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -24,7 +24,7 @@
     />
   </head>
   <body>
-    <canvas id="factory-canvas" aria-label="3D 중공업 조립 공장 시뮬레이션 화면"></canvas>
+    <canvas id="factory-canvas" aria-label="3D I4 엔진 가공 및 조립 공장 시뮬레이션 화면"></canvas>
 
     <!-- CCTV Security Feed Frame Overlay (Active in CCTV Camera Modes) -->
     <div id="cctv-overlay" class="cctv-overlay hidden" aria-hidden="true">
@@ -35,8 +35,8 @@
       <div class="cctv-corner cctv-br"></div>
       <div class="cctv-meta">
         <span class="cctv-rec"><span class="rec-dot"></span>LIVE FEED</span>
-        <span id="cctv-cam-label" class="cctv-cam-name">CAM 01 // ASSEMBLY LINE</span>
-        <span id="cctv-timestamp" class="cctv-time">PLANT-04 00:00:00</span>
+        <span id="cctv-cam-label" class="cctv-cam-name">CAM 01 // I4 ENGINE ASSEMBLY LINE</span>
+        <span id="cctv-timestamp" class="cctv-time">PLANT-04 I4 00:00:00</span>
       </div>
     </div>
 
@@ -44,11 +44,20 @@
     <section id="intro-modal" class="intro-modal" role="dialog" aria-labelledby="intro-title">
       <div class="intro-backdrop-vignette"></div>
       <div class="intro-panel">
-        <div class="intro-kicker">HEAVY ASSEMBLY &amp; LOGISTICS DIVISION // PLANT 04</div>
-        <h1 id="intro-title">FACTORY OPERATOR</h1>
+        <div class="intro-kicker">POWERTRAIN MANUFACTURING DIVISION // PLANT 04 — I4 LINE</div>
+        <h1 id="intro-title">I4 ENGINE PLANT</h1>
         <p class="intro-lead">
-          3인칭 현장 오퍼레이터 조작, 지게차 팔레트 운송, 돌발 설비 수리 및 2층 중앙 관제실(SCADA/CCTV)을 오가며 중공업 조립 라인의 교대 근무 할당량을 완수하십시오.
+          R&amp;D 연구소에서 검증 완료된 2.0L DOHC 16V 직렬 4기통 엔진을 양산 라인에 적용했습니다. 알루미늄 주조 블록 투입, OP-10 CNC 보링·호닝, OP-30 크랭크·16V 헤드 로봇 조립, OP-70 터보/흡배기 드레스업 및 OP-80 콜드테스트 출하를 운영하십시오.
         </p>
+
+        <!-- Synced R&D Certified Engine Spec Banner -->
+        <div class="intro-spec-banner">
+          <div id="intro-spec-badge" class="intro-spec-badge">OEM 표준 기준 스펙</div>
+          <div class="intro-spec-body">
+            <strong id="intro-spec-code">LSHI-G4KT 2.0T-GDI (TWIN-SCROLL TURBO)</strong>
+            <span id="intro-spec-stats">1,998cc (86.0×86.0mm) · 254 PS / 352 Nm</span>
+          </div>
+        </div>
 
         <div class="intro-controls-grid">
           <div class="control-spec">
@@ -61,7 +70,7 @@
           </div>
           <div class="control-spec">
             <span class="spec-key">E / 작업 버튼</span>
-            <span class="spec-desc">설비 제어 · 과열/걸림 수리 · 자재 운반</span>
+            <span class="spec-desc">설비 제어 · CNC/로봇 정비 · 블록/엔진 운반</span>
           </div>
           <div class="control-spec">
             <span class="spec-key">F / 탑승 버튼</span>
@@ -69,7 +78,7 @@
           </div>
           <div class="control-spec">
             <span class="spec-key">TAB / 관제 패널</span>
-            <span class="spec-desc">SCADA 원격 제어 및 CCTV 전환</span>
+            <span class="spec-desc">I4 SCADA 원격 제어 및 CCTV 전환</span>
           </div>
           <div class="control-spec">
             <span class="spec-key">V / 마우스 드래그</span>
@@ -79,7 +88,7 @@
 
         <div class="intro-actions">
           <button id="btn-start-shift" class="btn-primary-rockstar" type="button">
-            교대 근무 시작 (START SHIFT)
+            I4 양산 교대 시작 (START SHIFT)
           </button>
           <button id="btn-start-sandbox" class="btn-secondary-rockstar" type="button">
             자유 운영 모드 (FREE OPS)
@@ -180,11 +189,12 @@
       </aside>
 
       <!-- SCADA & CCTV Hybrid Control Drawer -->
-      <section id="scada-drawer" class="scada-drawer hidden" aria-label="중앙 관제실 SCADA 패널">
+      <section id="scada-drawer" class="scada-drawer hidden" aria-label="중앙 관제실 I4 SCADA 패널">
         <div class="scada-header">
           <div>
-            <div class="scada-kicker">PLANT 04 // CENTRAL SCADA &amp; CCTV</div>
-            <h2 class="scada-title">중앙 설비 관제 시스템</h2>
+            <div class="scada-kicker">PLANT 04 // I4 ENGINE SCADA &amp; CCTV</div>
+            <h2 class="scada-title">I4 엔진 라인 중앙 관제</h2>
+            <div id="scada-active-spec" class="scada-spec-tag">LSHI-G4KT 2.0T-GDI · 254 PS / 352 Nm</div>
           </div>
           <button id="btn-close-scada" class="scada-close-btn" type="button" aria-label="관제 패널 닫기">
             닫기 ✕
@@ -205,56 +215,56 @@
               CAM 01 전체라인
             </button>
             <button id="cam-btn-2" class="cctv-select-btn" data-cam="cctv_2" type="button">
-              CAM 02 프레스
+              CAM 02 CNC가공
             </button>
             <button id="cam-btn-3" class="cctv-select-btn" data-cam="cctv_3" type="button">
-              CAM 03 용접로봇
+              CAM 03 로봇조립
             </button>
             <button id="cam-btn-4" class="cctv-select-btn" data-cam="cctv_4" type="button">
-              CAM 04 물류도크
+              CAM 04 콜드검사
             </button>
           </div>
         </div>
 
         <!-- Line Power & Speed Mode -->
         <div class="scada-section">
-          <div class="scada-section-label">주 컨베이어 구동 및 속도</div>
+          <div class="scada-section-label">I4 트랜스퍼 라인 구동 및 속도</div>
           <div class="scada-speed-row">
             <button id="scada-power-btn" class="scada-action-btn power-on" type="button">
-              라인 가동 중 (ON)
+              I4 엔진 생산 라인 가동 중 (ON)
             </button>
             <div class="speed-selector" role="group" aria-label="라인 속도 배율">
-              <button id="speed-slow" class="speed-btn" data-speed="0.75" type="button">0.75x 안전</button>
+              <button id="speed-slow" class="speed-btn" data-speed="0.75" type="button">0.75x 정밀</button>
               <button id="speed-norm" class="speed-btn active" data-speed="1" type="button">1.0x 표준</button>
-              <button id="speed-fast" class="speed-btn" data-speed="1.45" type="button">1.45x 가속</button>
+              <button id="speed-fast" class="speed-btn" data-speed="1.45" type="button">1.45x 증산</button>
             </div>
           </div>
         </div>
 
         <!-- Machine Telemetry Rows -->
         <div class="scada-section">
-          <div class="scada-section-label">핵심 설비 실시간 상태</div>
+          <div class="scada-section-label">I4 핵심 공정 실시간 상태</div>
           <div class="machine-status-list">
             <div class="machine-row">
               <div class="machine-info">
-                <strong>#1 800T 유압 프레스</strong>
-                <span id="scada-press-temp" class="machine-metric">42°C · 정상</span>
+                <strong>OP-10 5축 CNC 보링 · 호닝</strong>
+                <span id="scada-press-temp" class="machine-metric">38°C · 정상 대기</span>
               </div>
-              <button id="btn-remote-cool" class="scada-mini-btn" type="button">냉각 분사</button>
+              <button id="btn-remote-cool" class="scada-mini-btn" type="button">절삭유 냉각</button>
             </div>
             <div class="machine-row">
               <div class="machine-info">
-                <strong>#2 6축 용접 로봇 셀</strong>
-                <span id="scada-welder-stat" class="machine-metric">가동 대기 · 정상</span>
+                <strong>OP-30 크랭크 · 16V 헤드 로봇</strong>
+                <span id="scada-welder-stat" class="machine-metric">대기 · 정상</span>
               </div>
-              <button id="btn-remote-recal" class="scada-mini-btn" type="button">원격 리셋</button>
+              <button id="btn-remote-recal" class="scada-mini-btn" type="button">서보 리셋</button>
             </div>
             <div class="machine-row">
               <div class="machine-info">
-                <strong>원자재 입고 &amp; 완제품 대기</strong>
-                <span id="scada-cargo-stat" class="machine-metric">호퍼 3 · 출하대기 0</span>
+                <strong>주조 블록 호퍼 &amp; OP-80 출하대기</strong>
+                <span id="scada-cargo-stat" class="machine-metric">블록 호퍼 2 · 출하대기 0</span>
               </div>
-              <button id="btn-spawn-pallet" class="scada-mini-btn" type="button">자재 입고</button>
+              <button id="btn-spawn-pallet" class="scada-mini-btn" type="button">블록 입고</button>
             </div>
           </div>
         </div>
@@ -262,7 +272,7 @@
         <!-- Incident Drill Trigger for Testing / Training -->
         <div class="scada-section scada-footer-actions">
           <button id="btn-drill-fault" class="scada-outline-btn" type="button">
-            돌발 장애 훈련 발생 (과열/걸림)
+            돌발 장애 훈련 발생 (CNC 과열 / 로봇 걸림)
           </button>
         </div>
       </section>
