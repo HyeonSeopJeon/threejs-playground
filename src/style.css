@@ -1,12 +1,34 @@
 :root {
   color-scheme: dark;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --bg-deep: #0b0e12;
+  --panel-bg: rgba(12, 15, 20, 0.88);
+  --panel-solid: #11161d;
+  --panel-elevated: #18202a;
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.28);
+
+  /* Rockstar Industrial Palette (No purple/neon-border tropes) */
+  --rs-amber: #e5a93c;
+  --rs-yellow: #f3c64f;
+  --rs-green: #58c47c;
+  --rs-red: #df4b40;
+  --rs-cyan: #59a9d4;
+  --text-primary: #f4f6f8;
+  --text-secondary: #adb6c2;
+  --text-muted: #768190;
+
+  --font-display: 'Barlow Condensed', 'Oswald', 'Noto Sans KR', system-ui, sans-serif;
+  --font-sans: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -14,82 +36,1173 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #070b14;
-  color: #f8fafc;
+  background-color: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
 }
 
-#app {
-  display: block;
+#factory-canvas {
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
+  display: block;
   outline: none;
 }
 
-.hud {
-  position: fixed;
-  top: 20px;
-  left: 20px;
-  max-width: 340px;
-  padding: 16px 18px;
-  border-radius: 14px;
-  background: rgba(10, 15, 28, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-  pointer-events: auto;
+.hidden {
+  display: none !important;
 }
 
-.hud__badge {
-  display: inline-block;
-  margin-bottom: 8px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.14);
-  border: 1px solid rgba(56, 189, 248, 0.28);
-}
-
-.hud h1 {
-  font-size: 18px;
+/* Color-coded Rockstar Subtitle Highlights */
+.hl-yellow {
+  color: var(--rs-yellow);
   font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-bottom: 4px;
+}
+.hl-green {
+  color: var(--rs-green);
+  font-weight: 700;
+}
+.hl-red {
+  color: var(--rs-red);
+  font-weight: 700;
+}
+.hl-cyan {
+  color: var(--rs-cyan);
+  font-weight: 700;
 }
 
-.hud p {
-  font-size: 12px;
-  color: #94a3b8;
+/* =========================================================
+   INTRO / BRIEFING MODAL
+   ========================================================= */
+.intro-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.intro-backdrop-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, rgba(11, 14, 18, 0.48) 0%, rgba(7, 9, 12, 0.9) 100%);
+  backdrop-filter: blur(4px);
+}
+
+.intro-panel {
+  position: relative;
+  z-index: 2;
+  width: min(640px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  background-color: rgba(13, 17, 22, 0.94);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0) 100%);
+  border: 1px solid var(--border-subtle);
+  border-top: 4px solid var(--rs-amber);
+  padding: clamp(20px, 4vw, 34px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+}
+
+.intro-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--rs-amber);
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.intro-panel h1 {
+  font-family: var(--font-display);
+  font-size: clamp(36px, 7vw, 56px);
+  font-weight: 800;
+  line-height: 0.96;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-primary);
   margin-bottom: 12px;
 }
 
-.hud__actions {
+.intro-lead {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin-bottom: 20px;
+}
+
+.intro-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.control-spec {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.spec-key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rs-yellow);
+}
+
+.spec-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.intro-actions {
   display: flex;
   flex-wrap: wrap;
+  gap: 10px;
+}
+
+.btn-primary-rockstar,
+.btn-secondary-rockstar {
+  appearance: none;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 12px 22px;
+  border: 1px solid transparent;
+  transition: transform 120ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.btn-primary-rockstar {
+  flex: 1 1 220px;
+  background-color: var(--rs-amber);
+  color: #0b0e12;
+}
+
+.btn-primary-rockstar:hover {
+  background-color: var(--rs-yellow);
+}
+
+.btn-primary-rockstar:active,
+.btn-secondary-rockstar:active {
+  transform: translateY(1px);
+}
+
+.btn-secondary-rockstar {
+  flex: 1 1 170px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.btn-secondary-rockstar:hover {
+  background-color: rgba(255, 255, 255, 0.11);
+}
+
+/* =========================================================
+   CCTV OVERLAY
+   ========================================================= */
+.cctv-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.cctv-scanlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.16) 0px,
+    rgba(0, 0, 0, 0.16) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.cctv-corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-color: rgba(255, 255, 255, 0.55);
+  border-style: solid;
+}
+.cctv-tl {
+  top: 18px;
+  left: 18px;
+  border-width: 2px 0 0 2px;
+}
+.cctv-tr {
+  top: 18px;
+  right: 18px;
+  border-width: 2px 2px 0 0;
+}
+.cctv-bl {
+  bottom: 18px;
+  left: 18px;
+  border-width: 0 0 2px 2px;
+}
+.cctv-br {
+  bottom: 18px;
+  right: 18px;
+  border-width: 0 2px 2px 0;
+}
+
+.cctv-meta {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 5px 14px;
+  background: rgba(8, 11, 15, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.cctv-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--rs-red);
+  font-weight: 700;
+}
+
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rs-red);
+  animation: pulseBlink 1.1s infinite;
+}
+
+@keyframes pulseBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.22;
+  }
+}
+
+/* =========================================================
+   HUD ROOT & TOP-LEFT ROCKSTAR CONTEXT PROMPT
+   ========================================================= */
+.hud-root {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.hud-root button,
+.hud-root aside,
+.hud-root section,
+.hud-root nav,
+.touch-controls {
+  pointer-events: auto;
+}
+
+.context-prompt {
+  position: fixed;
+  top: 18px;
+  left: 18px;
+  width: min(310px, calc(100vw - 36px));
+  background: rgba(10, 12, 16, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  display: flex;
+  overflow: hidden;
+}
+
+.context-prompt__bar {
+  width: 5px;
+  flex-shrink: 0;
+  background: var(--rs-amber);
+}
+
+.context-prompt[data-accent='green'] .context-prompt__bar {
+  background: var(--rs-green);
+}
+.context-prompt[data-accent='red'] .context-prompt__bar {
+  background: var(--rs-red);
+}
+.context-prompt[data-accent='cyan'] .context-prompt__bar {
+  background: var(--rs-cyan);
+}
+
+.context-prompt__body {
+  padding: 10px 13px;
+  flex: 1;
+}
+
+.context-prompt__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.key-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  background: #f4f6f8;
+  color: #0b0e12;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  border-radius: 2px;
+}
+
+.context-prompt__row strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.context-prompt__sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.repair-progress-wrap {
+  margin-top: 8px;
+  height: 5px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.repair-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--rs-amber);
+  transition: width 60ms linear;
+}
+
+/* =========================================================
+   FAULT ALERT BANNER
+   ========================================================= */
+.fault-alert-banner {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 16px;
+  background: rgba(34, 11, 11, 0.92);
+  border: 1px solid rgba(223, 75, 64, 0.65);
+  border-left: 4px solid var(--rs-red);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fdecea;
+  max-width: min(560px, calc(100vw - 24px));
+}
+
+.fault-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  background: var(--rs-red);
+  color: #0b0e12;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   TOP-RIGHT CASH, TELEMETRY & TOOLBAR
+   ========================================================= */
+.hud-topright {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
 }
 
-.hud__actions button {
+.cash-stack {
+  position: relative;
+  text-align: right;
+}
+
+.cash-amount {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--rs-green);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+  font-variant-numeric: tabular-nums;
+}
+
+.floating-cash-anchor {
+  position: relative;
+  height: 0;
+}
+
+.cash-popup {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  color: #8ef0ac;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+  animation: floatCash 1.5s ease-out forwards;
+}
+
+@keyframes floatCash {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+
+.shift-telemetry-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(8px);
+}
+
+.telemetry-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.telemetry-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.telemetry-val {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.telemetry-divider {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.hud-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.hud-tool-btn {
   appearance: none;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(30, 41, 59, 0.8);
-  color: #e2e8f0;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 6px 10px;
-  border-radius: 8px;
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  background: rgba(14, 18, 24, 0.88);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.hud__actions button:hover {
-  background: rgba(51, 65, 85, 0.95);
-  border-color: rgba(56, 189, 248, 0.55);
+.hud-tool-btn:hover,
+.hud-tool-btn.active {
+  background: rgba(34, 43, 56, 0.95);
+  border-color: var(--rs-amber);
 }
 
-.hud__actions button:active {
-  transform: translateY(1px);
+.tool-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--rs-yellow);
+}
+
+/* =========================================================
+   BOTTOM-LEFT ROCKSTAR RECTANGULAR RADAR / MINIMAP
+   ========================================================= */
+.radar-widget {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  width: 224px;
+  background: rgba(8, 11, 15, 0.9);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+}
+
+.radar-frame {
+  position: relative;
+  width: 100%;
+  height: 148px;
+  overflow: hidden;
+  background: #10161e;
+}
+
+#radar-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.radar-north-tag {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  padding: 1px 5px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.radar-zone-label {
+  position: absolute;
+  left: 6px;
+  bottom: 5px;
+  padding: 1px 6px;
+  background: rgba(9, 12, 16, 0.8);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.radar-bars {
+  display: grid;
+  grid-template-columns: 2fr 1.5fr 1.5fr;
+  gap: 3px;
+  padding: 4px;
+  background: #090c10;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.radar-bar-track {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.radar-bar-fill {
+  height: 100%;
+  transition: width 180ms ease;
+}
+
+.bar-health {
+  background: var(--rs-green);
+}
+.bar-heat {
+  background: var(--rs-amber);
+}
+.bar-quota {
+  background: var(--rs-cyan);
+}
+
+/* =========================================================
+   MISSION SUBTITLE BAR (BOTTOM-CENTER)
+   ========================================================= */
+.mission-subtitle-wrap {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  width: min(580px, calc(100vw - 500px));
+  min-width: 300px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.mission-step-tag {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 2px 8px;
+  background: rgba(11, 14, 18, 0.84);
+  border-left: 3px solid var(--rs-amber);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-secondary);
+}
+
+.mission-subtitle {
+  padding: 9px 16px;
+  background: rgba(9, 12, 16, 0.84);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.18);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.48;
+  word-break: keep-all;
+  color: var(--text-primary);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+/* =========================================================
+   SCADA & CCTV HYBRID DRAWER
+   ========================================================= */
+.scada-drawer {
+  position: fixed;
+  top: 142px;
+  right: 18px;
+  width: min(360px, calc(100vw - 28px));
+  max-height: calc(100vh - 266px);
+  overflow-y: auto;
+  background: rgba(12, 16, 22, 0.95);
+  border: 1px solid var(--border-strong);
+  border-top: 3px solid var(--rs-amber);
+  padding: 15px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.72);
+  z-index: 35;
+}
+
+.scada-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 11px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.scada-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--rs-amber);
+}
+
+.scada-title {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.scada-close-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 5px 9px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.scada-close-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.scada-section {
+  margin-bottom: 14px;
+}
+
+.scada-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 7px;
+}
+
+.cctv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cctv-select-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 7px 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.cctv-select-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.cctv-select-btn.active {
+  background: var(--rs-amber);
+  border-color: var(--rs-amber);
+  color: #0b0e12;
+  font-weight: 800;
+}
+
+.scada-speed-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.scada-action-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.scada-action-btn.power-on {
+  background: rgba(88, 196, 124, 0.18);
+  border-color: var(--rs-green);
+  color: #9bf0b5;
+}
+
+.scada-action-btn.power-off {
+  background: rgba(223, 75, 64, 0.18);
+  border-color: var(--rs-red);
+  color: #ffb3ad;
+}
+
+.speed-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.speed-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 6px 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.speed-btn.active {
+  background: rgba(229, 169, 60, 0.2);
+  border-color: var(--rs-amber);
+  color: var(--rs-yellow);
+  font-weight: 700;
+}
+
+.machine-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.machine-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.machine-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.machine-info strong {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.machine-metric {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.scada-mini-btn {
+  appearance: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 6px 10px;
+  background: var(--panel-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.scada-mini-btn:hover {
+  border-color: var(--rs-amber);
+  color: var(--rs-yellow);
+}
+
+.scada-outline-btn {
+  width: 100%;
+  appearance: none;
+  cursor: pointer;
+  padding: 8px 12px;
+  background: transparent;
+  border: 1px dashed rgba(229, 169, 60, 0.5);
+  color: var(--rs-yellow);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.scada-outline-btn:hover {
+  background: rgba(229, 169, 60, 0.1);
+}
+
+/* =========================================================
+   MOBILE / TOUCH CONTROLS LAYER
+   ========================================================= */
+.touch-controls {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 28;
+}
+
+.joystick-zone {
+  position: absolute;
+  left: 18px;
+  bottom: 20px;
+  width: 132px;
+  height: 132px;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.joystick-base {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: rgba(12, 16, 22, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.joystick-stick {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(229, 169, 60, 0.88);
+  border: 2px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  transform: translate3d(0, 0, 0);
+}
+
+.joystick-hint {
+  margin-top: 4px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.65);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.touch-buttons-cluster {
+  position: absolute;
+  right: 18px;
+  bottom: 22px;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 10px;
+  align-items: end;
+  justify-items: end;
+  pointer-events: auto;
+}
+
+.touch-btn {
+  appearance: none;
+  cursor: pointer;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: rgba(14, 18, 24, 0.82);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-family: var(--font-sans);
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+.touch-btn__key {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--rs-yellow);
+}
+
+.touch-btn--sprint {
+  width: 60px;
+  height: 60px;
+  font-size: 12px;
+}
+
+.touch-btn--sprint.active {
+  background: rgba(229, 169, 60, 0.35);
+  border-color: var(--rs-yellow);
+}
+
+.touch-btn--vehicle {
+  grid-column: span 2;
+  width: 126px;
+  height: 44px;
+  border-radius: 6px;
+  flex-direction: row;
+  gap: 6px;
+  background: rgba(23, 44, 62, 0.9);
+  border-color: var(--rs-cyan);
+  font-size: 12px;
+}
+
+.touch-btn--action {
+  width: 76px;
+  height: 76px;
+  background: rgba(229, 169, 60, 0.92);
+  border-color: #ffffff;
+  color: #0b0e12;
+  font-size: 12px;
+}
+
+.touch-btn--action .touch-btn__key {
+  color: #0b0e12;
+  font-weight: 800;
+}
+
+.touch-btn--action:disabled {
+  background: rgba(18, 22, 28, 0.55);
+  border-color: rgba(255, 255, 255, 0.15);
+  color: var(--text-muted);
+}
+
+.touch-btn--action:disabled .touch-btn__key {
+  color: var(--text-muted);
+}
+
+/* =========================================================
+   SHIFT COMPLETE MODAL
+   ========================================================= */
+.shift-complete-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(6, 8, 11, 0.84);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.complete-card {
+  width: min(480px, 100%);
+  background: #10151c;
+  border: 1px solid var(--border-strong);
+  border-top: 5px solid var(--rs-amber);
+  padding: 28px 26px;
+  text-align: center;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.8);
+}
+
+.complete-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.complete-title {
+  font-family: var(--font-display);
+  font-size: clamp(42px, 8vw, 58px);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--rs-amber);
+  line-height: 1;
+  margin-bottom: 8px;
+}
+
+.complete-medal {
+  display: inline-block;
+  padding: 3px 12px;
+  margin-bottom: 20px;
+  background: rgba(229, 169, 60, 0.16);
+  border: 1px solid var(--rs-amber);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--rs-yellow);
+}
+
+.complete-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 24px;
+  text-align: left;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 14px 0;
+}
+
+.complete-stat-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.complete-stat-row strong {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.complete-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* =========================================================
+   RESPONSIVE & TOUCH-ACTIVE LAYOUT ADAPTATIONS
+   (Ensures Radar never overlaps Virtual Thumbstick on Mobile!)
+   ========================================================= */
+body.touch-mode .radar-widget {
+  bottom: auto;
+  top: 14px;
+  left: 14px;
+  width: 154px;
+}
+
+body.touch-mode .radar-frame {
+  height: 102px;
+}
+
+body.touch-mode .context-prompt {
+  top: 134px;
+  left: 14px;
+  width: min(230px, 56vw);
+}
+
+@media (max-width: 900px) {
+  .intro-controls-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hud-topright {
+    top: 12px;
+    right: 12px;
+    gap: 5px;
+  }
+
+  .cash-amount {
+    font-size: 26px;
+  }
+
+  .shift-telemetry-box {
+    padding: 5px 8px;
+    gap: 7px;
+  }
+
+  .telemetry-val {
+    font-size: 11px;
+  }
+
+  .hud-tool-btn {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+
+  .tool-tag {
+    display: none;
+  }
+
+  .mission-subtitle-wrap {
+    bottom: 158px;
+    width: min(92vw, 440px);
+    min-width: 0;
+  }
+
+  .mission-subtitle {
+    font-size: 13px;
+    padding: 7px 11px;
+  }
+
+  .fault-alert-banner {
+    top: auto;
+    bottom: 228px;
+    font-size: 11px;
+    padding: 6px 11px;
+  }
+
+  .scada-drawer {
+    top: 104px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-height: calc(100vh - 120px);
+  }
 }

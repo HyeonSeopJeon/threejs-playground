@@ -1,22 +1,336 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Three.js Playground</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="Three.js 기반 3인칭 중공업 조립 공장 오퍼레이터 시뮬레이션 — 현장 캐릭터 조작, 지게차 물류 운송, 돌발 설비 수리 및 중앙 관제실 CCTV/SCADA 하이브리드 웹앱"
+    />
+    <title>PLANT 04 // 중공업 오퍼레이터 시뮬레이션</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2311161d'/%3E%3Cpath d='M6 24V12l7 5v-5l7 5V8h6v16H6z' fill='%23e5a93c'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <canvas id="app"></canvas>
-    <div class="hud">
-      <div class="hud__badge">Three.js + Vite + TypeScript</div>
-      <h1>Three.js Playground</h1>
-      <p>Drag to orbit · Scroll to zoom · Right-drag to pan</p>
-      <div class="hud__actions">
-        <button id="toggle-rotation" type="button">Pause</button>
-        <button id="toggle-wireframe" type="button">Wireframe</button>
-        <button id="reset-camera" type="button">Reset View</button>
+    <canvas id="factory-canvas" aria-label="3D 중공업 조립 공장 시뮬레이션 화면"></canvas>
+
+    <!-- CCTV Security Feed Frame Overlay (Active in CCTV Camera Modes) -->
+    <div id="cctv-overlay" class="cctv-overlay hidden" aria-hidden="true">
+      <div class="cctv-scanlines"></div>
+      <div class="cctv-corner cctv-tl"></div>
+      <div class="cctv-corner cctv-tr"></div>
+      <div class="cctv-corner cctv-bl"></div>
+      <div class="cctv-corner cctv-br"></div>
+      <div class="cctv-meta">
+        <span class="cctv-rec"><span class="rec-dot"></span>LIVE FEED</span>
+        <span id="cctv-cam-label" class="cctv-cam-name">CAM 01 // ASSEMBLY LINE</span>
+        <span id="cctv-timestamp" class="cctv-time">PLANT-04 00:00:00</span>
       </div>
     </div>
+
+    <!-- Cinematic Start / Briefing Screen -->
+    <section id="intro-modal" class="intro-modal" role="dialog" aria-labelledby="intro-title">
+      <div class="intro-backdrop-vignette"></div>
+      <div class="intro-panel">
+        <div class="intro-kicker">HEAVY ASSEMBLY &amp; LOGISTICS DIVISION // PLANT 04</div>
+        <h1 id="intro-title">FACTORY OPERATOR</h1>
+        <p class="intro-lead">
+          3인칭 현장 오퍼레이터 조작, 지게차 팔레트 운송, 돌발 설비 수리 및 2층 중앙 관제실(SCADA/CCTV)을 오가며 중공업 조립 라인의 교대 근무 할당량을 완수하십시오.
+        </p>
+
+        <div class="intro-controls-grid">
+          <div class="control-spec">
+            <span class="spec-key">W A S D / 조이스틱</span>
+            <span class="spec-desc">캐릭터 이동 · 지게차 주행</span>
+          </div>
+          <div class="control-spec">
+            <span class="spec-key">SHIFT / 질주</span>
+            <span class="spec-desc">현장 질주 · 지게차 브레이크</span>
+          </div>
+          <div class="control-spec">
+            <span class="spec-key">E / 작업 버튼</span>
+            <span class="spec-desc">설비 제어 · 과열/걸림 수리 · 자재 운반</span>
+          </div>
+          <div class="control-spec">
+            <span class="spec-key">F / 탑승 버튼</span>
+            <span class="spec-desc">중장비 지게차 탑승 및 하차</span>
+          </div>
+          <div class="control-spec">
+            <span class="spec-key">TAB / 관제 패널</span>
+            <span class="spec-desc">SCADA 원격 제어 및 CCTV 전환</span>
+          </div>
+          <div class="control-spec">
+            <span class="spec-key">V / 마우스 드래그</span>
+            <span class="spec-desc">카메라 시점 전환 및 자유 회전</span>
+          </div>
+        </div>
+
+        <div class="intro-actions">
+          <button id="btn-start-shift" class="btn-primary-rockstar" type="button">
+            교대 근무 시작 (START SHIFT)
+          </button>
+          <button id="btn-start-sandbox" class="btn-secondary-rockstar" type="button">
+            자유 운영 모드 (FREE OPS)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main In-Game HUD -->
+    <main id="hud-root" class="hud-root hidden">
+      <!-- Top-Left Contextual Rockstar Help/Prompt Box -->
+      <div id="context-prompt" class="context-prompt hidden" role="status" aria-live="polite">
+        <div class="context-prompt__bar"></div>
+        <div class="context-prompt__body">
+          <div class="context-prompt__row">
+            <kbd id="prompt-key" class="key-badge">E</kbd>
+            <strong id="prompt-title">주 생산 라인 가동</strong>
+          </div>
+          <p id="prompt-subtitle" class="context-prompt__sub">현장 제어반 스위치를 조작합니다.</p>
+          <div id="repair-progress-wrap" class="repair-progress-wrap hidden">
+            <div id="repair-progress-fill" class="repair-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Alert Banner (Active Machine Fault Warning) -->
+      <div id="fault-alert-banner" class="fault-alert-banner hidden" role="alert">
+        <span class="fault-icon">!</span>
+        <span id="fault-alert-text">유압 프레스 #1 과열 경보 — 즉시 냉각 또는 정비가 필요합니다</span>
+      </div>
+
+      <!-- Top-Right Rockstar Money, Quota & Quick Utility Bar -->
+      <header class="hud-topright">
+        <div class="cash-stack">
+          <div id="cash-display" class="cash-amount">$0</div>
+          <div id="floating-cash-anchor" class="floating-cash-anchor"></div>
+        </div>
+
+        <div class="shift-telemetry-box">
+          <div class="telemetry-item">
+            <span class="telemetry-label">출하 할당량</span>
+            <span id="quota-display" class="telemetry-val">0 / 4</span>
+          </div>
+          <div class="telemetry-divider"></div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">호퍼 원자재</span>
+            <span id="hopper-display" class="telemetry-val">3 EA</span>
+          </div>
+          <div class="telemetry-divider"></div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">근무 시간</span>
+            <span id="timer-display" class="telemetry-val">00:00</span>
+          </div>
+        </div>
+
+        <nav class="hud-toolbar" aria-label="시뮬레이션 도구 모음">
+          <button id="btn-toggle-scada" class="hud-tool-btn" type="button" title="관제 콘솔 열기 (Tab)">
+            <span class="tool-tag">TAB</span>
+            <span>관제·CCTV</span>
+          </button>
+          <button id="btn-cycle-cam" class="hud-tool-btn" type="button" title="카메라 시점 전환 (V)">
+            <span class="tool-tag">V</span>
+            <span id="cam-mode-short">3인칭</span>
+          </button>
+          <button id="btn-toggle-touch" class="hud-tool-btn" type="button" title="모바일 터치 패드 표시 전환">
+            <span>터치패드</span>
+          </button>
+          <button id="btn-toggle-audio" class="hud-tool-btn" type="button" title="사운드 켜기/끄기">
+            <span id="audio-label">음향 ON</span>
+          </button>
+        </nav>
+      </header>
+
+      <!-- Bottom-Left (Top-Left on Mobile Touch) Rectangular Rockstar Radar / Minimap -->
+      <aside id="radar-widget" class="radar-widget" aria-label="공장 미니맵 레이더">
+        <div class="radar-frame">
+          <canvas id="radar-canvas" width="220" height="148"></canvas>
+          <div class="radar-north-tag">N</div>
+          <div id="radar-zone-label" class="radar-zone-label">조립 라인 중앙</div>
+        </div>
+        <div class="radar-bars">
+          <div class="radar-bar-track" title="설비 라인 내구도">
+            <div id="bar-line-health" class="radar-bar-fill bar-health" style="width: 100%"></div>
+          </div>
+          <div class="radar-bar-track" title="프레스 열부하">
+            <div id="bar-press-heat" class="radar-bar-fill bar-heat" style="width: 28%"></div>
+          </div>
+          <div class="radar-bar-track" title="출하 진행률">
+            <div id="bar-quota-prog" class="radar-bar-fill bar-quota" style="width: 0%"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- SCADA & CCTV Hybrid Control Drawer -->
+      <section id="scada-drawer" class="scada-drawer hidden" aria-label="중앙 관제실 SCADA 패널">
+        <div class="scada-header">
+          <div>
+            <div class="scada-kicker">PLANT 04 // CENTRAL SCADA &amp; CCTV</div>
+            <h2 class="scada-title">중앙 설비 관제 시스템</h2>
+          </div>
+          <button id="btn-close-scada" class="scada-close-btn" type="button" aria-label="관제 패널 닫기">
+            닫기 ✕
+          </button>
+        </div>
+
+        <!-- CCTV Camera Matrix -->
+        <div class="scada-section">
+          <div class="scada-section-label">시점 및 CCTV 채널 전환</div>
+          <div class="cctv-grid">
+            <button id="cam-btn-operator" class="cctv-select-btn active" data-cam="chase_near" type="button">
+              현장 3인칭
+            </button>
+            <button id="cam-btn-tactical" class="cctv-select-btn" data-cam="tactical_high" type="button">
+              쿼터뷰 전경
+            </button>
+            <button id="cam-btn-1" class="cctv-select-btn" data-cam="cctv_1" type="button">
+              CAM 01 전체라인
+            </button>
+            <button id="cam-btn-2" class="cctv-select-btn" data-cam="cctv_2" type="button">
+              CAM 02 프레스
+            </button>
+            <button id="cam-btn-3" class="cctv-select-btn" data-cam="cctv_3" type="button">
+              CAM 03 용접로봇
+            </button>
+            <button id="cam-btn-4" class="cctv-select-btn" data-cam="cctv_4" type="button">
+              CAM 04 물류도크
+            </button>
+          </div>
+        </div>
+
+        <!-- Line Power & Speed Mode -->
+        <div class="scada-section">
+          <div class="scada-section-label">주 컨베이어 구동 및 속도</div>
+          <div class="scada-speed-row">
+            <button id="scada-power-btn" class="scada-action-btn power-on" type="button">
+              라인 가동 중 (ON)
+            </button>
+            <div class="speed-selector" role="group" aria-label="라인 속도 배율">
+              <button id="speed-slow" class="speed-btn" data-speed="0.75" type="button">0.75x 안전</button>
+              <button id="speed-norm" class="speed-btn active" data-speed="1" type="button">1.0x 표준</button>
+              <button id="speed-fast" class="speed-btn" data-speed="1.45" type="button">1.45x 가속</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Machine Telemetry Rows -->
+        <div class="scada-section">
+          <div class="scada-section-label">핵심 설비 실시간 상태</div>
+          <div class="machine-status-list">
+            <div class="machine-row">
+              <div class="machine-info">
+                <strong>#1 800T 유압 프레스</strong>
+                <span id="scada-press-temp" class="machine-metric">42°C · 정상</span>
+              </div>
+              <button id="btn-remote-cool" class="scada-mini-btn" type="button">냉각 분사</button>
+            </div>
+            <div class="machine-row">
+              <div class="machine-info">
+                <strong>#2 6축 용접 로봇 셀</strong>
+                <span id="scada-welder-stat" class="machine-metric">가동 대기 · 정상</span>
+              </div>
+              <button id="btn-remote-recal" class="scada-mini-btn" type="button">원격 리셋</button>
+            </div>
+            <div class="machine-row">
+              <div class="machine-info">
+                <strong>원자재 입고 &amp; 완제품 대기</strong>
+                <span id="scada-cargo-stat" class="machine-metric">호퍼 3 · 출하대기 0</span>
+              </div>
+              <button id="btn-spawn-pallet" class="scada-mini-btn" type="button">자재 입고</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Incident Drill Trigger for Testing / Training -->
+        <div class="scada-section scada-footer-actions">
+          <button id="btn-drill-fault" class="scada-outline-btn" type="button">
+            돌발 장애 훈련 발생 (과열/걸림)
+          </button>
+        </div>
+      </section>
+
+      <!-- Bottom-Center Rockstar Mission Subtitle Bar -->
+      <div id="mission-subtitle-wrap" class="mission-subtitle-wrap" aria-live="polite">
+        <div id="mission-step-tag" class="mission-step-tag">SHIFT OBJECTIVE 01 / 04</div>
+        <p id="mission-subtitle" class="mission-subtitle">
+          현장 제어반으로 이동해 <span class="hl-yellow">주 조립 라인</span>을 가동하십시오.
+        </p>
+      </div>
+
+      <!-- Mobile / Touch Controls Layer -->
+      <div id="touch-controls" class="touch-controls hidden" aria-label="모바일 터치 조작부">
+        <div id="joystick-zone" class="joystick-zone">
+          <div id="joystick-base" class="joystick-base">
+            <div id="joystick-stick" class="joystick-stick"></div>
+          </div>
+          <span class="joystick-hint">이동 / 운전</span>
+        </div>
+
+        <div class="touch-buttons-cluster">
+          <button id="touch-btn-vehicle" class="touch-btn touch-btn--vehicle hidden" type="button">
+            <span class="touch-btn__key">F</span>
+            <span id="touch-vehicle-label">지게차 탑승</span>
+          </button>
+          <button id="touch-btn-sprint" class="touch-btn touch-btn--sprint" type="button">
+            <span id="touch-sprint-label">질주</span>
+          </button>
+          <button id="touch-btn-action" class="touch-btn touch-btn--action" type="button" disabled>
+            <span class="touch-btn__key">E</span>
+            <span id="touch-action-label">대기</span>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Rockstar Style Shift Complete Overlay -->
+    <section id="shift-complete-modal" class="shift-complete-modal hidden" role="dialog" aria-labelledby="complete-heading">
+      <div class="complete-card">
+        <div class="complete-sub">PLANT 04 // HEAVY ASSEMBLY OPERATIONS</div>
+        <h2 id="complete-heading" class="complete-title">SHIFT PASSED</h2>
+        <div id="complete-medal" class="complete-medal">GOLD MEDAL</div>
+
+        <div class="complete-stats">
+          <div class="complete-stat-row">
+            <span>총 출하 수익</span>
+            <strong id="summary-revenue" class="hl-green">$12,000</strong>
+          </div>
+          <div class="complete-stat-row">
+            <span>완수 소요 시간</span>
+            <strong id="summary-time">02:45</strong>
+          </div>
+          <div class="complete-stat-row">
+            <span>돌발 설비 복구 건수</span>
+            <strong id="summary-repairs">2회</strong>
+          </div>
+          <div class="complete-stat-row">
+            <span>라인 평균 무결성</span>
+            <strong id="summary-integrity">96%</strong>
+          </div>
+        </div>
+
+        <div class="complete-actions">
+          <button id="btn-continue-free" class="btn-primary-rockstar" type="button">
+            연장 근무 계속하기 (FREE OPS)
+          </button>
+          <button id="btn-restart-shift" class="btn-secondary-rockstar" type="button">
+            새 교대 미션 다시 시작
+          </button>
+        </div>
+      </div>
+    </section>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,25 +1,19 @@
-# Three.js Playground
+# PLANT 04 // Factory Operator Simulation (Three.js + TypeScript)
 
-A Three.js starter project built with Vite and TypeScript, configured for automated deployment to GitHub Pages.
+Rockstar Games 스타일의 3인칭 현장 액션, 지게차 물류 운송, 미니맵 레이더·미션 HUD와 2층 중앙 관제실(SCADA/4채널 CCTV)을 결합한 Three.js 중공업 조립 공장 오퍼레이터 시뮬레이션 웹앱입니다.
 
-## Live Demo
+## 주요 기능
 
-- https://hyeonseopjeon.github.io/threejs-playground/
+- **3인칭 오퍼레이터 & 중장비 지게차 탑승 (`[F]`)**: 현장 도보·질주, 2층 관제실 계단 이동, 팔레트 포크 상·하차 및 후륜 조향 지게차 운전
+- **3단계 중공업 자동 조립 라인**: 원자재 투입 호퍼 → `#1 800T 유압 스탬핑 프레스` → `#2 6축 아크 용접 로봇 셀` → `#3 레이저 품질 검사·도장 부스` → 완제품 출하 대기대
+- **현장 수리 & 중앙 관제(SCADA/CCTV) 하이브리드 (`[Tab]`)**: 프레스 과열 및 컨베이어·로봇 걸림 사고를 현장 제어반(`[E] 홀드`) 또는 관제 콘솔에서 복구, 4채널 실시간 CCTV 전환
+- **Rockstar 스타일 HUD**: 카메라 회전 연동 사각 레이더 미니맵(GPS 점선 경로 안내 및 블립), 미션 목표 자막, 실시간 수익 팝업(`+$`), 교대 완료 메달 리포트
+- **데스크톱 & 모바일 완벽 대응**: 키보드(`WASD`, `Shift`, `E`, `F`, `V`, `Tab`) + 마우스 드래그 시점 회전 및 모바일 멀티터치 가상 조이스틱·액션 패드 지원
 
-## Local Development
+## 로컬 실행 및 빌드
 
 ```bash
 npm install
 npm run dev
-```
-
-## Production Build
-
-```bash
 npm run build
-npm run preview
 ```
-
-## Automated Deployment (GitHub Pages)
-
-Pushing to the `main` branch automatically runs `.github/workflows/deploy.yml` to build the Vite bundle and deploy `dist/` to GitHub Pages.
