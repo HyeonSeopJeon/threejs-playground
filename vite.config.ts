@@ -6,6 +6,10 @@ export default defineConfig(({ command }) => ({
     outDir: 'dist',
     sourcemap: false,
     rollupOptions: {
+      input: {
+        main: new URL('./index.html', import.meta.url).pathname,
+        lab: new URL('./lab.html', import.meta.url).pathname,
+      },
       output: {
         manualChunks: {
           three: ['three'],

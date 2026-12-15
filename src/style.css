@@ -210,6 +210,22 @@ body {
   background-color: rgba(255, 255, 255, 0.11);
 }
 
+.link-lab-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border-color: rgba(89, 169, 212, 0.55);
+  color: #cde8f8;
+}
+
+.link-lab-hud {
+  text-decoration: none;
+  border-color: rgba(89, 169, 212, 0.5);
+  color: #cde8f8;
+}
+
 /* =========================================================
    CCTV OVERLAY
    ========================================================= */

@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="Three.js 기반 2.0L DOHC 16밸브 직렬 4기통(I4) 엔진 R&D 설계·분해(BOM)·다이나모미터 성능 및 내구 인증 시뮬레이터"
+    />
+    <title>R&amp;D LAB // I4 2.0L DOHC 16V 엔진 시뮬레이터</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2311161d'/%3E%3Ccircle cx='16' cy='16' r='9' stroke='%23e5a93c' stroke-width='3' fill='none'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%2358c47c'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="lab-shell">
+      <!-- Top R&D Header Bar -->
+      <header class="lab-header">
+        <div class="lab-brand">
+          <div class="lab-kicker">R&amp;D POWERTRAIN TEST CELL // PRE-PRODUCTION VALIDATION</div>
+          <div class="lab-title-row">
+            <h1>I4 2.0L DOHC 16V ENGINE LAB</h1>
+            <span id="cert-status-badge" class="cert-badge cert-pending">설계 검증 대기</span>
+          </div>
+        </div>
+
+        <div class="lab-quick-metrics">
+          <div class="q-metric">
+            <span class="q-label">ENGINE SPEED</span>
+            <strong id="hdr-rpm" class="q-val">2,400 RPM</strong>
+          </div>
+          <div class="q-metric">
+            <span class="q-label">OUTPUT POWER</span>
+            <strong id="hdr-power" class="q-val val-amber">118 PS</strong>
+          </div>
+          <div class="q-metric">
+            <span class="q-label">TORQUE</span>
+            <strong id="hdr-torque" class="q-val val-green">345 Nm</strong>
+          </div>
+          <div class="q-metric hide-xs">
+            <span class="q-label">MANIFOLD</span>
+            <strong id="hdr-boost" class="q-val val-cyan">+0.82 bar</strong>
+          </div>
+        </div>
+
+        <div class="lab-header-actions">
+          <button id="btn-lab-audio" class="hdr-btn" type="button">음향 ON</button>
+          <a id="link-back-factory" href="./index.html" class="hdr-btn hdr-btn--factory">
+            ← PLANT 04 공장
+          </a>
+        </div>
+      </header>
+
+      <!-- Main Split Workspace: 3D Dyno Viewport + Right/Bottom Engineering Console -->
+      <div class="lab-workspace">
+        <!-- 3D Engine Test Cell Viewport -->
+        <section class="viewport-pane" aria-label="3D 직렬 4기통 엔진 뷰포트">
+          <canvas id="engine-canvas"></canvas>
+
+          <!-- Top-Left Live 1-3-4-2 Four-Stroke Firing Monitor -->
+          <div class="firing-hud">
+            <div class="firing-hud__head">
+              <span>FIRING ORDER 1-3-4-2</span>
+              <strong id="crank-deg-readout">000° CA</strong>
+            </div>
+            <div class="cyl-strip">
+              <div class="cyl-pill" id="cyl-card-1">
+                <span class="cyl-num">#1</span>
+                <strong class="cyl-phase" id="cyl-phase-1">폭발</strong>
+                <span class="cyl-bar" id="cyl-bar-1">64 bar</span>
+              </div>
+              <div class="cyl-pill" id="cyl-card-2">
+                <span class="cyl-num">#2</span>
+                <strong class="cyl-phase" id="cyl-phase-2">압축</strong>
+                <span class="cyl-bar" id="cyl-bar-2">18 bar</span>
+              </div>
+              <div class="cyl-pill" id="cyl-card-3">
+                <span class="cyl-num">#3</span>
+                <strong class="cyl-phase" id="cyl-phase-3">배기</strong>
+                <span class="cyl-bar" id="cyl-bar-3">2 bar</span>
+              </div>
+              <div class="cyl-pill" id="cyl-card-4">
+                <span class="cyl-num">#4</span>
+                <strong class="cyl-phase" id="cyl-phase-4">흡기</strong>
+                <span class="cyl-bar" id="cyl-bar-4">1 bar</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Knock / Thermal Warning Toast inside Viewport -->
+          <div id="lab-warning-banner" class="lab-warning-banner hidden" role="alert">
+            <span class="warn-mark">!</span>
+            <span id="lab-warning-text">이상연소(노킹) 감지 — 점화 진각을 낮추거나 공연비를 농후하게 보정하십시오.</span>
+          </div>
+
+          <!-- Bottom Floating View Mode & Camera Angle Bar -->
+          <div class="viewport-controls-bar">
+            <div class="vp-group" role="group" aria-label="블록 투시 모드">
+              <button class="vp-btn active" data-view="xray" type="button">투시 X-Ray</button>
+              <button class="vp-btn" data-view="solid" type="button">외장 완성</button>
+              <button class="vp-btn" data-view="core_only" type="button">내부 코어</button>
+            </div>
+            <div class="vp-group" role="group" aria-label="카메라 프리셋">
+              <button class="vp-btn active" data-cam="iso" type="button">쿼터뷰</button>
+              <button class="vp-btn" data-cam="front" type="button">타이밍</button>
+              <button class="vp-btn" data-cam="side" type="button">측면</button>
+              <button class="vp-btn" data-cam="top" type="button">DOHC 캠</button>
+              <button class="vp-btn" data-cam="bottom" type="button">크랭크</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right / Bottom Engineering & Dyno Control Console -->
+        <aside class="console-pane" aria-label="엔진 설계 및 다이나모미터 제어 콘솔">
+          <nav class="console-tabs" role="tablist">
+            <button
+              id="tab-btn-tuning"
+              class="console-tab active"
+              data-tab="tuning"
+              role="tab"
+              type="button"
+            >
+              운전 · 설계 튜닝
+            </button>
+            <button
+              id="tab-btn-bom"
+              class="console-tab"
+              data-tab="bom"
+              role="tab"
+              type="button"
+            >
+              분해 · 생산기술 BOM
+            </button>
+            <button
+              id="tab-btn-dyno"
+              class="console-tab"
+              data-tab="dyno"
+              role="tab"
+              type="button"
+            >
+              다이노 · 양산 인증
+            </button>
+          </nav>
+
+          <!-- TAB 1: ECU & Mechanical Tuning -->
+          <div id="tab-panel-tuning" class="tab-panel">
+            <div class="ctrl-block">
+              <div class="ctrl-row-split">
+                <button id="btn-engine-power" class="engine-power-btn running" type="button">
+                  엔진 가동 중 (RUNNING)
+                </button>
+                <button id="btn-throttle-blip" class="blip-btn" type="button">
+                  풀스로틀 블립
+                </button>
+              </div>
+            </div>
+
+            <div class="ctrl-block">
+              <div class="ctrl-label-row">
+                <span>기구학 관찰 배속 (TIME SCALE)</span>
+                <strong id="timescale-label">1.0x 실시간</strong>
+              </div>
+              <div class="segmented-4">
+                <button class="seg-btn active" data-ts="1" type="button">1.0x</button>
+                <button class="seg-btn" data-ts="0.06" type="button">슬로우</button>
+                <button class="seg-btn" data-ts="0.012" type="button">초저속</button>
+                <button class="seg-btn" data-ts="0" type="button">수동각도</button>
+              </div>
+
+              <div id="manual-crank-wrap" class="manual-crank-wrap hidden">
+                <div class="ctrl-label-row">
+                  <label for="slider-crank-deg">크랭크 각도 수동 회전 (720° 4행정)</label>
+                  <strong id="val-crank-deg">0°</strong>
+                </div>
+                <input id="slider-crank-deg" type="range" min="0" max="720" step="1" value="0" />
+              </div>
+            </div>
+
+            <div class="ctrl-block">
+              <div class="ctrl-label-row">
+                <label for="slider-rpm">목표 회전수 (TARGET RPM)</label>
+                <strong id="val-rpm">2,400 RPM</strong>
+              </div>
+              <input id="slider-rpm" type="range" min="850" max="7200" step="50" value="2400" />
+
+              <div class="ctrl-label-row mt-10">
+                <label for="slider-throttle">스로틀 개도 (THROTTLE TPS)</label>
+                <strong id="val-throttle">75%</strong>
+              </div>
+              <input id="slider-throttle" type="range" min="15" max="100" step="1" value="75" />
+            </div>
+
+            <div class="ctrl-block">
+              <div class="ctrl-label-row">
+                <span>흡기 과급 방식 (ASPIRATION)</span>
+                <strong id="val-cr">압축비 10.0 : 1</strong>
+              </div>
+              <div class="segmented-2">
+                <button id="btn-asp-turbo" class="seg-btn active" data-asp="turbo" type="button">
+                  GDI 트윈스크롤 터보
+                </button>
+                <button id="btn-asp-na" class="seg-btn" data-asp="na" type="button">
+                  자연흡기 (NA MPI/GDI)
+                </button>
+              </div>
+
+              <div id="boost-control-wrap" class="mt-10">
+                <div class="ctrl-label-row">
+                  <label for="slider-boost">웨이스트게이트 목표 부스트 압력</label>
+                  <strong id="val-boost">1.10 bar</strong>
+                </div>
+                <input id="slider-boost" type="range" min="0.3" max="1.5" step="0.05" value="1.1" />
+              </div>
+            </div>
+
+            <div class="ctrl-block">
+              <div class="ctrl-label-row">
+                <label for="select-geometry">실린더 보어 × 스트로크 설계 제원</label>
+              </div>
+              <select id="select-geometry" class="lab-select">
+                <option value="square_20">표준 스퀘어 (86.0 × 86.0 mm · 1,998 cc)</option>
+                <option value="oversquare_20">고회전 숏스트로크 (88.0 × 82.0 mm · 1,995 cc)</option>
+                <option value="undersquare_20">고토크 롱스트로크 (84.0 × 90.0 mm · 1,995 cc)</option>
+              </select>
+
+              <div class="ctrl-label-row mt-10">
+                <label for="slider-advance">점화 진각 (IGNITION TIMING)</label>
+                <strong id="val-advance">17° BTDC</strong>
+              </div>
+              <input id="slider-advance" type="range" min="6" max="36" step="1" value="17" />
+
+              <div class="ctrl-label-row mt-10">
+                <label for="slider-afr">목표 공연비 (TARGET AFR)</label>
+                <strong id="val-afr">12.8 : 1</strong>
+              </div>
+              <input id="slider-afr" type="range" min="11.5" max="15.6" step="0.1" value="12.8" />
+            </div>
+          </div>
+
+          <!-- TAB 2: Exploded View & Manufacturing Engineering BOM -->
+          <div id="tab-panel-bom" class="tab-panel hidden">
+            <div class="ctrl-block">
+              <div class="ctrl-label-row">
+                <label for="slider-explode">3D 어셈블리 분해율 (EXPLODED VIEW)</label>
+                <strong id="val-explode">0%</strong>
+              </div>
+              <input id="slider-explode" type="range" min="0" max="100" step="1" value="0" />
+              <div class="segmented-2 mt-8">
+                <button id="btn-explode-zero" class="seg-btn" type="button">0% 완조립 상태</button>
+                <button id="btn-explode-full" class="seg-btn" type="button">100% 공정별 분해</button>
+              </div>
+            </div>
+
+            <div id="selected-bom-card" class="bom-detail-card">
+              <div class="bom-detail-kicker" id="bom-detail-code">SUB-01 // MANUFACTURING SPEC</div>
+              <h3 id="bom-detail-name">알루미늄 오픈데크 실린더 블록</h3>
+              <dl class="bom-spec-grid">
+                <div>
+                  <dt>소재 · 주조/단조</dt>
+                  <dd id="bom-detail-mat">A356-T6 열처리 알루미늄 주조 + 주철 슬리브 라이너</dd>
+                </div>
+                <div>
+                  <dt>가공 · 조립 공차</dt>
+                  <dd id="bom-detail-tol">보어 호닝 공차 ±0.008 mm · 데크 평탄도 0.03 mm 이내</dd>
+                </div>
+                <div>
+                  <dt>생산기술 라인 배치 계획</dt>
+                  <dd id="bom-detail-station" class="val-amber">
+                    공장 공정 #10 — 5축 CNC 보링 · 플랫폼 호닝 가공 셀
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="bom-list-label">9대 핵심 서브어셈블리 (클릭 또는 3D 부품 선택)</div>
+            <div id="bom-list" class="bom-list"></div>
+          </div>
+
+          <!-- TAB 3: Dynamometer Curve & R&D Qualification Test -->
+          <div id="tab-panel-dyno" class="tab-panel hidden">
+            <div class="ctrl-block">
+              <div class="ctrl-label-row">
+                <span>다이나모미터 성능 곡선 (TORQUE &amp; POWER)</span>
+                <span id="dyno-peak-summary" class="mono-small">352 Nm / 256 PS</span>
+              </div>
+              <canvas id="dyno-chart-canvas" class="dyno-chart-canvas" width="340" height="156"></canvas>
+            </div>
+
+            <div class="telemetry-grid-6">
+              <div class="t-card">
+                <span class="t-label">평균 피스톤 속도</span>
+                <strong id="t-piston-spd" class="t-val">6.9 m/s</strong>
+                <span class="t-limit">한계 &lt; 22.5 m/s</span>
+              </div>
+              <div class="t-card">
+                <span class="t-label">노킹(이상연소) 지수</span>
+                <strong id="t-knock" class="t-val">0%</strong>
+                <span class="t-limit">안전 &lt; 35%</span>
+              </div>
+              <div class="t-card">
+                <span class="t-label">I4 2차 관성 진동</span>
+                <strong id="t-vib" class="t-val">0.42 G</strong>
+                <span class="t-limit">허용 &lt; 4.80 G</span>
+              </div>
+              <div class="t-card">
+                <span class="t-label">밸브-피스톤 최소간극</span>
+                <strong id="t-clearance" class="t-val">2.45 mm</strong>
+                <span class="t-limit">최소 &gt; 1.50 mm</span>
+              </div>
+              <div class="t-card">
+                <span class="t-label">냉각수 · 오일 유압</span>
+                <strong id="t-temp-oil" class="t-val">88°C · 3.3 bar</strong>
+                <span class="t-limit">과열 &lt; 108°C</span>
+              </div>
+              <div class="t-card">
+                <span class="t-label">연소실 최고 압력</span>
+                <strong id="t-cyl-press" class="t-val">84 bar</strong>
+                <span class="t-limit">설계 &lt; 125 bar</span>
+              </div>
+            </div>
+
+            <div class="cert-runner-box">
+              <div class="cert-runner-head">
+                <strong>R&amp;D 양산 이관 4단계 인증 시험</strong>
+                <span id="cert-stage-label" class="mono-small">대기 중</span>
+              </div>
+              <p id="cert-stage-desc" class="cert-desc">
+                기구학 간섭, 아이들 유압, 풀로드 다이노 스윕(1,500→6,600 RPM), 열부하·노킹 내구 한계를 자동 검증하여 공장(PLANT 04) 생산라인 적용 적합성을 판정합니다.
+              </p>
+              <div class="cert-progress-track">
+                <div id="cert-progress-fill" class="cert-progress-fill"></div>
+              </div>
+              <button id="btn-run-certification" class="btn-certify" type="button">
+                R&amp;D 엔진 양산 인증 시험 실행
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Official R&D Engineering Sign-Off Certificate Modal -->
+    <section id="cert-result-modal" class="cert-modal hidden" role="dialog" aria-labelledby="cert-modal-title">
+      <div class="cert-modal-card">
+        <div id="cert-modal-kicker" class="cert-modal-kicker">
+          POWERTRAIN ENGINEERING SIGN-OFF // PLANT 04 READY
+        </div>
+        <h2 id="cert-modal-title" class="cert-modal-title">CERTIFIED FOR PRODUCTION</h2>
+        <p id="cert-modal-lead" class="cert-modal-lead">
+          설계된 2.0L DOHC 16V I4 엔진이 기구학 간섭, 풀로드 다이노 출력 및 열·노킹 내구 기준을 모두 통과했습니다. 생산기술 공정 데이터(SUB-01 ~ SUB-09)가 검증 완료 상태로 저장되었습니다.
+        </p>
+
+        <div class="cert-spec-sheet">
+          <div class="spec-line">
+            <span>인증 엔진 코드</span>
+            <strong id="cert-out-code">LSHI-G4KT 2.0T-GDI</strong>
+          </div>
+          <div class="spec-line">
+            <span>배기량 · 압축비</span>
+            <strong id="cert-out-disp">1,998 cc (86.0 × 86.0 mm) · 10.0:1</strong>
+          </div>
+          <div class="spec-line">
+            <span>최고 출력</span>
+            <strong id="cert-out-power" class="val-amber">258 PS @ 5,800 RPM</strong>
+          </div>
+          <div class="spec-line">
+            <span>최대 토크</span>
+            <strong id="cert-out-torque" class="val-green">354 Nm @ 2,600 RPM</strong>
+          </div>
+          <div class="spec-line">
+            <span>최대 노킹 · 최소 밸브간극</span>
+            <strong id="cert-out-safety">노킹 8% · 간극 2.45 mm (PASS)</strong>
+          </div>
+          <div class="spec-line">
+            <span>공장 이관 공정 준비도</span>
+            <strong class="val-cyan">9개 서브어셈블리 (공정 #10~#80) 검증 완료</strong>
+          </div>
+        </div>
+
+        <div class="cert-modal-actions">
+          <button id="btn-close-cert-modal" class="btn-certify" type="button">
+            연구소 시뮬레이터 계속 탐색
+          </button>
+          <a href="./index.html" class="hdr-btn hdr-btn--factory cert-back-link">
+            PLANT 04 공장으로 이동
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/lab/labMain.ts"></script>
+  </body>
+</html>
