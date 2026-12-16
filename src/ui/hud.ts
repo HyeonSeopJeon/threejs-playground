@@ -1,4 +1,5 @@
 import { ActivePlantEngineSpec } from '../engine/i4SpecStore';
+import { loadApprovedPEPlan } from '../pe/peTypes';
 import {
   CameraMode,
   CargoPallet,
@@ -523,6 +524,7 @@ export class HudController {
     const codeEl = document.getElementById('intro-spec-code');
     const statsEl = document.getElementById('intro-spec-stats');
     const scadaSpecEl = document.getElementById('scada-active-spec');
+    const peLineEl = document.getElementById('intro-pe-plan-line');
 
     const aspLabel = spec.aspiration === 'turbo' ? 'TWIN-SCROLL TURBO' : 'NATURALLY ASPIRATED';
     if (badgeEl) {
@@ -537,8 +539,23 @@ export class HudController {
     if (statsEl) {
       statsEl.textContent = `${spec.displacementCc.toLocaleString()}cc (${spec.boreMm}×${spec.strokeMm}mm) · ${spec.peakPowerPs} PS / ${spec.peakTorqueNm} Nm`;
     }
+
+    const pePlan = loadApprovedPEPlan();
+    if (peLineEl) {
+      if (pePlan) {
+        peLineEl.textContent = `✓ 생산기술 승인 공정표 이관됨: ${pePlan.planCode} (블록 ${pePlan.blockSequence.length}OP · 헤드 ${pePlan.headSequence.length}OP · 조립 9단계 · LOB ${pePlan.lineBalancePct}%)`;
+        peLineEl.style.color = '#58c47c';
+      } else {
+        peLineEl.textContent =
+          '생산기술 공정표: 표준 4공정 기본 적용 (생산기술 스튜디오에서 가공·조립 공정 승인 가능)';
+        peLineEl.style.color = '#59a9d4';
+      }
+    }
+
     if (scadaSpecEl) {
-      scadaSpecEl.textContent = `${spec.engineCode} · ${spec.peakPowerPs} PS / ${spec.peakTorqueNm} Nm`;
+      scadaSpecEl.textContent = pePlan
+        ? `${spec.engineCode} · ${pePlan.planCode} (LOB ${pePlan.lineBalancePct}%)`
+        : `${spec.engineCode} · ${spec.peakPowerPs} PS / ${spec.peakTorqueNm} Nm`;
     }
   }
 

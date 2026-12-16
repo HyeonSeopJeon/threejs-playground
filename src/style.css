@@ -187,6 +187,13 @@ body {
   color: var(--rs-green);
 }
 
+.intro-spec-stats-sub {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--rs-cyan);
+  margin-top: 2px;
+}
+
 .intro-controls-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="Three.js 기반 생산기술본부(PE) 공정 설계 시뮬레이터 — I4 실린더 블록·실린더 헤드 3D CNC 가공 부위/툴패스 설계, 9단계 조립 순서 간섭(DFA) 검증 및 라인 밸런싱(LOB) 승인"
+    />
+    <title>PE STUDIO // 생산기술 가공·조립 공정 설계</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2311161d'/%3E%3Cpath d='M7 22h18v3H7zm2-4l5-10h4l5 10h-4l-3-6-3 6z' fill='%2359a9d4'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="pe-shell">
+      <!-- Top OEM 3-Stage Organization Pipeline Header -->
+      <header class="pe-header">
+        <div class="pe-brand">
+          <div class="pe-kicker">PRODUCTION ENGINEERING DIVISION // PROCESS &amp; DFA STUDIO</div>
+          <div class="pe-title-row">
+            <h1>I4 PROCESS ENGINEERING</h1>
+            <span id="pe-approval-badge" class="pe-badge pe-badge--pending">공정 설계 진행 중</span>
+          </div>
+        </div>
+
+        <!-- 3-Stage Development Pipeline Breadcrumb -->
+        <nav class="pipeline-nav" aria-label="개발-생산기술-공장 3단계 파이프라인">
+          <a href="./lab.html" class="pipe-step pipe-step--done">
+            <span class="pipe-num">01</span>
+            <span>R&amp;D 엔진설계</span>
+          </a>
+          <span class="pipe-arrow">→</span>
+          <span class="pipe-step pipe-step--active" aria-current="page">
+            <span class="pipe-num">02</span>
+            <span>생산기술 공정설계</span>
+          </span>
+          <span class="pipe-arrow">→</span>
+          <a href="./index.html" class="pipe-step pipe-step--next">
+            <span class="pipe-num">03</span>
+            <span>PLANT 04 공장</span>
+          </a>
+        </nav>
+
+        <div class="pe-header-spec">
+          <span class="spec-kicker">TARGET ENGINE SPEC</span>
+          <strong id="pe-engine-spec-label">LSHI-G4KT 2.0T-GDI · 254 PS</strong>
+        </div>
+      </header>
+
+      <!-- Main Split Workspace -->
+      <div class="pe-workspace">
+        <!-- 3D CAD/CAM & Assembly Viewport -->
+        <section class="pe-viewport" aria-label="3D 가공 및 조립 공정 설계 뷰포트">
+          <canvas id="pe-canvas"></canvas>
+
+          <!-- Top-Left Active Operation Callout -->
+          <div class="op-callout">
+            <div id="op-callout-kicker" class="op-callout__kicker">
+              CAM MACHINING // CYLINDER BLOCK
+            </div>
+            <h2 id="op-callout-title" class="op-callout__title">
+              BLK-M1 상면 데크 정밀 면삭 (Deck Milling)
+            </h2>
+            <p id="op-callout-sub" class="op-callout__sub">
+              5축 수직 머시닝센터 (VMC) · PCD Ø125 페이스 밀 · 평탄도 0.025 mm
+            </p>
+          </div>
+
+          <!-- Top-Right Validation / Collision Alert Toast -->
+          <div id="pe-alert-toast" class="pe-alert-toast hidden" role="alert">
+            <span class="alert-mark">!</span>
+            <span id="pe-alert-text">선행 가공 또는 물리적 조립 간섭이 감지되었습니다.</span>
+          </div>
+
+          <!-- Bottom Viewport Action & Camera Preset Bar -->
+          <div class="pe-vp-bar">
+            <div class="vp-group" role="group" aria-label="3D 카메라 시점">
+              <button class="vp-btn active" data-cam="iso" type="button">등각뷰</button>
+              <button class="vp-btn" data-cam="top" type="button">상면 데크</button>
+              <button class="vp-btn" data-cam="side" type="button">측면 · 유로</button>
+              <button class="vp-btn" data-cam="bottom" type="button">하부 크랭크</button>
+            </div>
+            <button id="btn-vp-simulate" class="vp-play-btn" type="button">
+              ▶ 3D CNC 툴패스 시뮬레이션
+            </button>
+          </div>
+        </section>
+
+        <!-- Right / Bottom Engineering Workbench Console -->
+        <aside class="pe-console" aria-label="생산기술 공정 설계 콘솔">
+          <nav class="pe-tabs" role="tablist">
+            <button id="pe-tab-machining" class="pe-tab active" data-tab="machining" role="tab" type="button">
+              1. 가공 공정 (블록·헤드)
+            </button>
+            <button id="pe-tab-assembly" class="pe-tab" data-tab="assembly" role="tab" type="button">
+              2. 조립 순서 (DFA)
+            </button>
+            <button id="pe-tab-lob" class="pe-tab" data-tab="lob" role="tab" type="button">
+              3. 밸런싱 · 공장승인
+            </button>
+          </nav>
+
+          <!-- TAB 1: MACHINING PROCESS DESIGN (CYLINDER BLOCK & CYLINDER HEAD) -->
+          <div id="pe-panel-machining" class="pe-panel">
+            <div class="pe-card">
+              <div class="pe-label-row">
+                <span>가공 설계 대상 주조 부품 선택</span>
+                <strong id="mach-ct-summary" class="mono-amber">총 194초</strong>
+              </div>
+              <div class="segmented-2">
+                <button id="btn-part-block" class="seg-btn active" data-part="cylinder_block" type="button">
+                  실린더 블록 (6부위)
+                </button>
+                <button id="btn-part-head" class="seg-btn" data-part="cylinder_head" type="button">
+                  실린더 헤드 (5부위)
+                </button>
+              </div>
+            </div>
+
+            <div class="pe-card">
+              <div class="pe-label-row">
+                <span>가공 부위 및 OP 순서 (3D 클릭 또는 ↑↓ 조정)</span>
+                <div class="mini-tools">
+                  <button id="btn-mach-optimal" class="mini-pill" type="button">표준순서</button>
+                  <button id="btn-mach-test-err" class="mini-pill mini-pill--warn" type="button">오류테스트</button>
+                </div>
+              </div>
+              <div id="machining-op-list" class="op-list"></div>
+            </div>
+
+            <div id="mach-validation-box" class="validation-box valid">
+              <div class="val-head" id="mach-val-head">✓ 가공 기준면(Datum) 및 황삭→정삭 순서 적합</div>
+              <ul id="mach-val-list" class="val-list"></ul>
+            </div>
+          </div>
+
+          <!-- TAB 2: ASSEMBLY SEQUENCE PLANNING (DFA) -->
+          <div id="pe-panel-assembly" class="pe-panel hidden">
+            <div class="pe-card">
+              <div class="pe-label-row">
+                <label for="slider-assy-step">3D 단계별 조립 드라이런 미리보기</label>
+                <strong id="assy-step-readout" class="mono-amber">STEP 9 / 9</strong>
+              </div>
+              <input id="slider-assy-step" type="range" min="1" max="9" step="1" value="9" />
+              <div class="segmented-2 mt-8">
+                <button id="btn-assy-dryrun" class="seg-btn seg-btn--accent" type="button">
+                  ▶ 1~9단계 조립 드라이런 재생
+                </button>
+                <button id="btn-assy-optimal" class="seg-btn" type="button">
+                  표준 최적 순서 복원
+                </button>
+              </div>
+            </div>
+
+            <div class="pe-card">
+              <div class="pe-label-row">
+                <span>9대 서브어셈블리 조립 순서 (↑↓ 이동)</span>
+                <button id="btn-assy-test-err" class="mini-pill mini-pill--warn" type="button">
+                  간섭 테스트
+                </button>
+              </div>
+              <div id="assembly-op-list" class="op-list"></div>
+            </div>
+
+            <div id="assy-validation-box" class="validation-box valid">
+              <div class="val-head" id="assy-val-head">✓ 물리적 간섭 및 조립 선행 조건 0건 (DFA 적합)</div>
+              <ul id="assy-val-list" class="val-list"></ul>
+            </div>
+          </div>
+
+          <!-- TAB 3: LINE BALANCING (LOB) & PROCESS RELEASE SIGN-OFF -->
+          <div id="pe-panel-lob" class="pe-panel hidden">
+            <div class="pe-card">
+              <div class="pe-label-row">
+                <span>목표 택트 타임 (TARGET TAKT TIME)</span>
+                <strong id="lob-efficiency-label" class="mono-green">LOB 86%</strong>
+              </div>
+              <div class="segmented-3">
+                <button class="seg-btn" data-takt="36" type="button">36초 (고속 증산)</button>
+                <button class="seg-btn active" data-takt="45" type="button">45초 (표준 양산)</button>
+                <button class="seg-btn" data-takt="55" type="button">55초 (고정밀)</button>
+              </div>
+              <canvas id="lob-chart-canvas" class="lob-chart-canvas mt-10" width="356" height="172"></canvas>
+            </div>
+
+            <div class="pe-kpi-grid">
+              <div class="kpi-tile">
+                <span>병목 스테이션 CT</span>
+                <strong id="kpi-bottleneck">42.0 초</strong>
+              </div>
+              <div class="kpi-tile">
+                <span>예상 양산 직행률</span>
+                <strong id="kpi-yield" class="val-green">98.6%</strong>
+              </div>
+              <div class="kpi-tile">
+                <span>시간당 생산량 (JPH)</span>
+                <strong id="kpi-jph" class="val-cyan">85.7 대/h</strong>
+              </div>
+              <div class="kpi-tile">
+                <span>공장 이관 속도 배율</span>
+                <strong id="kpi-speed" class="val-amber">1.15x</strong>
+              </div>
+            </div>
+
+            <div class="pe-card">
+              <div class="pe-label-row">
+                <span>생산기술 공정 출도(Release) 체크리스트</span>
+              </div>
+              <ul class="release-checklist">
+                <li id="chk-block" class="chk-item pass">✓ 실린더 블록 6대 가공 부위 · 기준면 검증</li>
+                <li id="chk-head" class="chk-item pass">✓ 실린더 헤드 5대 가공 부위 · 동심도 검증</li>
+                <li id="chk-assy" class="chk-item pass">✓ I4 9대 서브어셈블리 조립 순서 간섭(DFA) 검증</li>
+                <li id="chk-takt" class="chk-item pass">✓ 병목 공정 택트 타임(Takt) 충족 여부</li>
+              </ul>
+              <button id="btn-approve-pe-plan" class="btn-release" type="button">
+                생산기술 공정표 최종 승인 &amp; PLANT 04 이관
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Official PE Process Plan Sign-Off Modal -->
+    <section id="pe-release-modal" class="pe-modal hidden" role="dialog" aria-labelledby="pe-modal-title">
+      <div class="pe-modal-card">
+        <div class="pe-modal-kicker">PRODUCTION ENGINEERING SIGN-OFF // PROCESS SHEET RELEASED</div>
+        <h2 id="pe-modal-title" class="pe-modal-title">PROCESS PLAN APPROVED</h2>
+        <p class="pe-modal-lead">
+          실린더 블록(6공정), 실린더 헤드(5공정) CNC 가공 루팅 및 I4 9단계 조립 순서(DFA) 검증이 완료되었습니다. 승인된 생산기술 공정표가 PLANT 04 양산 공장에 자동 이관되었습니다.
+        </p>
+
+        <div class="pe-modal-specs">
+          <div class="spec-row">
+            <span>공정표 승인 코드</span>
+            <strong id="rel-plan-code">PE-I4-2026-REV1</strong>
+          </div>
+          <div class="spec-row">
+            <span>블록 / 헤드 가공 공정</span>
+            <strong id="rel-mach-summary">블록 6OP · 헤드 5OP (기준면 적합)</strong>
+          </div>
+          <div class="spec-row">
+            <span>조립 순서 (DFA)</span>
+            <strong class="val-green">9단계 물리 간섭 0건 (PASS)</strong>
+          </div>
+          <div class="spec-row">
+            <span>병목 사이클 · 라인 효율</span>
+            <strong id="rel-lob-summary" class="val-amber">42.0초 · LOB 86%</strong>
+          </div>
+        </div>
+
+        <div class="pe-modal-actions">
+          <a href="./index.html" class="btn-release link-release">
+            승인된 공정표로 PLANT 04 공장 가동 →
+          </a>
+          <button id="btn-close-release-modal" class="seg-btn" type="button">
+            생산기술 워크벤치 계속 작업
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/pe/peMain.ts"></script>
+  </body>
+</html>

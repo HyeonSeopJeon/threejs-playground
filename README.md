@@ -1,23 +1,23 @@
-# PLANT 04 (I4 Engine Line) & R&D POWERTRAIN LAB
+# I4 Engine OEM Pipeline: R&D Lab → Production Engineering → PLANT 04
 
-R&D 연구소에서 직렬 4기통(I4 2.0L DOHC 16V) 엔진을 설계·분해·다이노 인증 검증한 뒤, 검증 완료된 엔진 스펙을 실제 **PLANT 04 가공·조립 생산라인**에 적용해 운영하는 Three.js + TypeScript 멀티페이지 시뮬레이션 웹앱입니다.
+자동차 파워트레인 개발의 실제 3단계 조직 프로세스를 Three.js + TypeScript 멀티페이지 웹앱으로 구현한 프로젝트입니다.
 
 ## 배포 주소 (GitHub Pages — PC & 모바일 지원)
 
-- **PLANT 04 — I4 엔진 가공·조립 공장 (`/`)**: https://hyeonseopjeon.github.io/threejs-playground/
-- **R&D LAB — I4 2.0L DOHC 16V 엔진 시뮬레이터 (`/lab.html`)**: https://hyeonseopjeon.github.io/threejs-playground/lab.html
+1. **01. R&D 엔진 연구소 (`lab.html`)**: https://hyeonseopjeon.github.io/threejs-playground/lab.html
+2. **02. 생산기술 공정설계 스튜디오 (`pe.html`)**: https://hyeonseopjeon.github.io/threejs-playground/pe.html
+3. **03. PLANT 04 양산 공장 (`index.html`)**: https://hyeonseopjeon.github.io/threejs-playground/
 
-## R&D → 생산기술 → 공장 적용 워크플로우
+## 3단계 조직별 역할
 
-1. **1단계 — R&D 연구소 설계 및 양산 인증 (`lab.html`)**
-   - 1-3-4-2 4행정 슬라이더-크랭크 기구학, 2:1 DOHC 16밸브 리프트 및 720° 수동 크랭크 검증
-   - 9대 핵심 서브어셈블리(`SUB-01`~`SUB-09`) 투시(X-Ray)·분해(Exploded BOM) 및 가공 공차 확인
-   - 자연흡기(NA) ↔ GDI 트윈스크롤 터보, 보어×스트로크, 부스트·점화 진각·AFR 튜닝 및 4단계 양산 인증 다이노 스윕 (`localStorage`를 통해 인증 제원 자동 이관)
-
-2. **2단계 — PLANT 04 I4 엔진 가공·조립 생산라인 (`index.html`)**
-   - R&D 연구소에서 인증 완료된 엔진 코드·과급 방식(터보/NA)·출력 제원이 공장 라인에 자동 반영
-   - **4공정 자동화 트랜스퍼 라인**: 알루미늄 주조 블록 호퍼 투입 → **OP-10 5축 CNC 보링·호닝** → **OP-30 크랭크·피스톤·16V 헤드 6축 로봇 조립** → **OP-70 타이밍·흡배기·터보/NA 드레스업 갠트리** → **OP-80 EOL 콜드테스트 스핀 검사** → 완조립 I4 엔진 스키드 출하
-   - 3인칭 오퍼레이터 조작, 후륜 조향 지게차 탑승(`[F]`), 현장 수리(`[E]` 홀드), 2층 중앙 관제실(SCADA/4채널 CCTV `[Tab]`), Rockstar 스타일 미니맵 레이더 및 모바일 가상 조이스틱 지원
+1. **R&D 파워트레인 연구소 (`lab.html`)**
+   - 2.0L DOHC 16V 직렬 4기통(I4) 1-3-4-2 4행정 기구학·투시(X-Ray)·분해(BOM)·다이나모미터 4단계 양산 인증
+2. **생산기술본부 공정설계 스튜디오 (`pe.html`)**
+   - **가공 공정 설계 (CAM)**: 실린더 블록(6부위)·실린더 헤드(5부위) 3D 가공 위치 지정, 기준면(Datum)·황삭→정삭 선행 규칙 검증, 3D CNC 스핀들 툴패스 시뮬레이션
+   - **조립 순서 설계 (DFA)**: 9대 서브어셈블리(`SUB-01`~`SUB-09`) 조립 순서 배치, 물리 간섭 실시간 감지 및 3D 1~9단계 조립 드라이런 재생
+   - **라인 밸런싱 (LOB) & 공장 이관 승인**: 택트 타임 대비 스테이션 사이클 차트 검증 후 승인 공정표(`PE-I4-...`)를 PLANT 04로 이관
+3. **PLANT 04 양산 공장 (`index.html`)**
+   - R&D 인증 엔진 제원 및 생산기술 승인 공정표 기반의 4공정 I4 가공·조립 라인, 3인칭 오퍼레이터, 지게차 탑승 및 2층 관제실(SCADA/CCTV) 운영
 
 ## 로컬 실행 및 빌드
 
