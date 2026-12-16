@@ -10,6 +10,7 @@ export default defineConfig(({ command }) => ({
         main: new URL('./index.html', import.meta.url).pathname,
         lab: new URL('./lab.html', import.meta.url).pathname,
         pe: new URL('./pe.html', import.meta.url).pathname,
+        me: new URL('./me.html', import.meta.url).pathname,
       },
       output: {
         manualChunks: {

@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="Three.js 기반 현업생산기술(현업생기) 스튜디오 — 분배 공정별 자동화 설비·반자동·수작업 워크스테이션 3D 제작 및 공장 내 최적 배치 레이아웃(SLP) 자동 생성"
+    />
+    <title>ME STUDIO // 현업생산기술 설비 제작 · 최적 레이아웃 설계</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2311161d'/%3E%3Crect x='6' y='7' width='8' height='8' fill='%23e5a93c'/%3E%3Crect x='18' y='7' width='8' height='8' fill='%2359a9d4'/%3E%3Crect x='6' y='18' width='20' height='7' fill='%2358c47c'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="me-shell">
+      <!-- Top 4-Stage OEM Pipeline Header -->
+      <header class="me-header">
+        <div class="me-brand">
+          <div class="me-kicker">PLANT PRODUCTION ENGINEERING // EQUIPMENT &amp; LAYOUT STUDIO</div>
+          <div class="me-title-row">
+            <h1>현업생산기술 (설비 · 레이아웃)</h1>
+            <span id="me-approval-badge" class="me-badge me-badge--pending">설비·배치 설계 중</span>
+          </div>
+        </div>
+
+        <nav class="pipeline-nav" aria-label="4단계 파워트레인 개발 파이프라인">
+          <a href="./lab.html" class="pipe-step pipe-step--done">
+            <span class="pipe-num">01</span>
+            <span>R&amp;D 연구소</span>
+          </a>
+          <span class="pipe-arrow">→</span>
+          <a href="./pe.html" class="pipe-step pipe-step--done">
+            <span class="pipe-num">02</span>
+            <span>선행생기</span>
+          </a>
+          <span class="pipe-arrow">→</span>
+          <span class="pipe-step pipe-step--active" aria-current="page">
+            <span class="pipe-num">03</span>
+            <span>현업생기</span>
+          </span>
+          <span class="pipe-arrow">→</span>
+          <a href="./index.html" class="pipe-step pipe-step--next">
+            <span class="pipe-num">04</span>
+            <span>PLANT 04 공장</span>
+          </a>
+        </nav>
+
+        <div class="me-header-spec">
+          <span class="spec-kicker">INPUT FROM R&amp;D / 선행생기</span>
+          <strong id="me-upstream-label">LSHI-G4KT · PE-STD</strong>
+        </div>
+      </header>
+
+      <!-- Main Split Workspace -->
+      <div class="me-workspace">
+        <!-- 3D Dual-Mode Viewport (Station Equipment Builder <-> Full Plant Optimal Layout) -->
+        <section class="me-viewport" aria-label="3D 설비 제작 및 공장 레이아웃 뷰포트">
+          <canvas id="me-canvas"></canvas>
+
+          <!-- Top-Left Viewport Mode Switcher & Active Info -->
+          <div class="vp-top-overlay">
+            <div class="vp-mode-switch" role="group" aria-label="3D 뷰포트 모드 전환">
+              <button id="btn-vpmode-station" class="vpmode-btn active" type="button">
+                단일 공정 설비·수작업 3D 제작 뷰
+              </button>
+              <button id="btn-vpmode-layout" class="vpmode-btn" type="button">
+                공장 전체 최적 레이아웃 3D 뷰 (44×34m)
+              </button>
+            </div>
+
+            <div class="vp-callout">
+              <div id="vp-callout-kicker" class="vp-callout__kicker">OP-10 // FULL-AUTO EQUIPMENT</div>
+              <h2 id="vp-callout-title" class="vp-callout__title">
+                5축 트윈스핀들 CNC 보링·호닝 머시닝센터
+              </h2>
+              <p id="vp-callout-sub" class="vp-callout__sub">
+                면적 3.3 × 2.7m · CT 31.5초 · 투자비 $495k · 작업자 0명
+              </p>
+            </div>
+          </div>
+
+          <!-- Top-Right Clearance / Optimization Status Toast -->
+          <div id="me-toast" class="me-toast hidden" role="status">
+            <span id="me-toast-icon" class="toast-icon">!</span>
+            <span id="me-toast-text">레이아웃 간섭 알림</span>
+          </div>
+
+          <!-- Bottom Camera Presets Bar -->
+          <div class="me-vp-bar">
+            <div class="vp-group" role="group" aria-label="카메라 시점">
+              <button class="vp-btn active" data-cam="iso" type="button">3D 조감뷰</button>
+              <button class="vp-btn" data-cam="top" type="button">CAD 평면도</button>
+              <button class="vp-btn" data-cam="front" type="button">작업자 정면</button>
+              <button class="vp-btn" data-cam="east" type="button">출하도크 측</button>
+            </div>
+            <button id="btn-quick-auto-layout" class="vp-opt-btn" type="button">
+              ⚡ 공정·설비 맞춤형 최적 레이아웃 자동 생성
+            </button>
+          </div>
+        </section>
+
+        <!-- Right / Bottom Shop-Floor Production Engineering Console -->
+        <aside class="me-console" aria-label="현업생기 설비 제작 및 레이아웃 설계 콘솔">
+          <nav class="me-tabs" role="tablist">
+            <button id="me-tab-equip" class="me-tab active" data-tab="equip" role="tab" type="button">
+              1. 공정별 설비·수작업 제작
+            </button>
+            <button id="me-tab-layout" class="me-tab" data-tab="layout" role="tab" type="button">
+              2. 공장 최적 배치 생성
+            </button>
+            <button id="me-tab-deploy" class="me-tab" data-tab="deploy" role="tab" type="button">
+              3. 종합 검증 · 현장배치
+            </button>
+          </nav>
+
+          <!-- TAB 1: STATION EQUIPMENT OR MANUAL WORKSTATION BUILDER -->
+          <div id="me-panel-equip" class="me-panel">
+            <div class="me-card">
+              <div class="me-label-row">
+                <span>전체 라인 구성 빠른 프리셋</span>
+                <span class="mono-muted">개별 커스텀 가능</span>
+              </div>
+              <div class="segmented-3">
+                <button id="preset-hybrid" class="seg-btn active" type="button">표준 하이브리드</button>
+                <button id="preset-fullauto" class="seg-btn" type="button">전공정 풀오토</button>
+                <button id="preset-manual" class="seg-btn" type="button">수작업 셀룰러</button>
+              </div>
+            </div>
+
+            <div class="me-card">
+              <div class="me-label-row">
+                <span>선행생기 분배 6대 공정 선택</span>
+                <strong id="equip-station-ct" class="mono-amber">CT 31.5s</strong>
+              </div>
+              <div id="station-selector-grid" class="station-grid"></div>
+              <p id="pe-source-desc" class="pe-source-desc"></p>
+            </div>
+
+            <div class="me-card">
+              <div class="me-label-row">
+                <span>자동화 등급 · 수작업 공정 방식 선택</span>
+              </div>
+              <div class="segmented-3" id="grade-selector">
+                <button class="seg-btn active" data-grade="full_auto" type="button">
+                  전자동 설비
+                </button>
+                <button class="seg-btn" data-grade="semi_auto" type="button">
+                  반자동 협업
+                </button>
+                <button class="seg-btn" data-grade="manual" type="button">
+                  수작업 공정
+                </button>
+              </div>
+
+              <div class="spec-form-grid mt-10">
+                <div class="form-field">
+                  <label for="sel-fixture">치공구 · 클램핑 지그</label>
+                  <select id="sel-fixture" class="me-select">
+                    <option value="hydraulic_auto">유압 자동 클램프 지그 (-2.0s)</option>
+                    <option value="rollover_stand">360° 회전 트러니언 스탠드 (-1.0s)</option>
+                    <option value="manual_toggle">수동 토글 픽스처 (+2.5s · 저비용)</option>
+                  </select>
+                </div>
+
+                <div class="form-field">
+                  <label for="sel-feeding">부품 투입 · 반송 방식</label>
+                  <select id="sel-feeding" class="me-select">
+                    <option value="transfer_conveyor">자동 롤러 트랜스퍼 직결</option>
+                    <option value="agv_kitting">AGV · 부품 키팅 대차 도킹</option>
+                    <option value="hoist_rail">오버헤드 모노레일 호이스트</option>
+                  </select>
+                </div>
+
+                <div class="form-field">
+                  <label for="sel-pokayoke">포카요케(오조립 방지) · 검사</label>
+                  <select id="sel-pokayoke" class="me-select">
+                    <option value="vision_servo">머신비전 + 서보 토크 인터락</option>
+                    <option value="barcode_sensor">바코드 스캔 + 포토센서</option>
+                    <option value="manual_gauge">작업자 정밀 게이지 자주검사</option>
+                  </select>
+                </div>
+
+                <div class="form-field">
+                  <label for="sel-safety">안전 방호 · 작업자 인체공학</label>
+                  <select id="sel-safety" class="me-select">
+                    <option value="safety_fence">안전펜스 &amp; 방호 인클로저</option>
+                    <option value="light_curtain">광전자식 안전 라이트커튼</option>
+                    <option value="ergo_mat_andon">피로방지 매트 + 3색 안돈 타워</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="mini-kpi-strip">
+              <div class="m-kpi">
+                <span>설치 면적</span>
+                <strong id="st-kpi-area">3.3 × 2.7m</strong>
+              </div>
+              <div class="m-kpi">
+                <span>설비 투자비</span>
+                <strong id="st-kpi-capex" class="val-amber">$495k</strong>
+              </div>
+              <div class="m-kpi">
+                <span>투입 인원</span>
+                <strong id="st-kpi-ops" class="val-cyan">0 명</strong>
+              </div>
+              <div class="m-kpi">
+                <span>품질 보증도</span>
+                <strong id="st-kpi-qual" class="val-green">99.5%</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: OPTIMAL FACTORY LAYOUT GENERATOR (SLP) -->
+          <div id="me-panel-layout" class="me-panel hidden">
+            <div class="me-card">
+              <div class="me-label-row">
+                <label for="sel-opt-goal">SLP 레이아웃 최적화 목적함수</label>
+                <strong id="active-slp-score" class="mono-green">SLP 94점</strong>
+              </div>
+              <select id="sel-opt-goal" class="me-select">
+                <option value="balanced_slp">종합 최적 (물류 동선 + 작업자 협업 + 면적 균형)</option>
+                <option value="min_material_flow">물류 · 컨베이어 반송 거리 최소화</option>
+                <option value="operator_ergonomics">수작업자 보행 동선 · 공구 공유 최우선</option>
+                <option value="compact_capex">설비 공간 밀집도 · 투자 효율 최우선</option>
+              </select>
+              <button id="btn-run-slp-optimizer" class="btn-optimize mt-10" type="button">
+                ⚡ 현재 설비·수작업 구성 기준 최적 배치 자동 탐색
+              </button>
+            </div>
+
+            <div class="me-card">
+              <div class="me-label-row">
+                <span>공장 배치 대안 비교 (클릭하여 3D 즉시 전환)</span>
+              </div>
+              <div id="topology-ranking-list" class="topo-list"></div>
+              <p id="topo-reason-box" class="topo-reason-box"></p>
+            </div>
+
+            <div class="me-card">
+              <div class="me-label-row">
+                <span>선택 공정 미세 위치 · 방향 조정 (<span id="nudge-target-label">OP-10</span>)</span>
+                <button id="btn-rot-station" class="mini-action-btn" type="button">↺ 90° 회전</button>
+              </div>
+              <div class="nudge-pad">
+                <button class="nudge-btn" data-dx="-0.8" data-dz="0" type="button">← 서측</button>
+                <button class="nudge-btn" data-dx="0" data-dz="-0.8" type="button">↑ 북측</button>
+                <button class="nudge-btn" data-dx="0" data-dz="0.8" type="button">↓ 남측</button>
+                <button class="nudge-btn" data-dx="0.8" data-dz="0" type="button">동측 →</button>
+              </div>
+              <div id="station-coord-readout" class="coord-readout">
+                좌표 X: -8.4m, Z: -2.3m · 회전 0° · 간섭 없음
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: VALIDATION SUMMARY & PLANT 04 DEPLOYMENT -->
+          <div id="me-panel-deploy" class="me-panel hidden">
+            <div class="me-card">
+              <div class="me-label-row">
+                <span>2D 공장 플로어 배치 미니 청사진 (44m × 34m)</span>
+                <strong id="bp-topo-tag" class="mono-cyan">T-MERGE</strong>
+              </div>
+              <canvas id="blueprint-canvas" class="blueprint-canvas" width="368" height="176"></canvas>
+            </div>
+
+            <div class="deploy-kpi-grid">
+              <div class="d-kpi">
+                <span>총 물류·반송 거리</span>
+                <strong id="sum-flow-m">33.4 m</strong>
+              </div>
+              <div class="d-kpi">
+                <span>수작업자 보행 동선</span>
+                <strong id="sum-walk-m">14.8 m</strong>
+              </div>
+              <div class="d-kpi">
+                <span>총 설비 투자비 (CAPEX)</span>
+                <strong id="sum-capex" class="val-amber">$1,890k</strong>
+              </div>
+              <div class="d-kpi">
+                <span>현장 상주 작업자</span>
+                <strong id="sum-operators" class="val-cyan">4 명</strong>
+              </div>
+              <div class="d-kpi">
+                <span>라인 병목 · 예상 JPH</span>
+                <strong id="sum-jph" class="val-green">41.5s · 86.7 대/h</strong>
+              </div>
+              <div class="d-kpi">
+                <span>바닥 면적 점유율</span>
+                <strong id="sum-util">34% (쾌적)</strong>
+              </div>
+            </div>
+
+            <div class="me-card">
+              <ul class="deploy-checklist">
+                <li id="dchk-equip" class="chk-ok">✓ 6대 분배 공정 설비 · 수작업 스테이션 제작 완료</li>
+                <li id="dchk-aisle" class="chk-ok">✓ 지게차 물류 통로 · 관제실 기둥 안전 간섭 0건</li>
+                <li id="dchk-flow" class="chk-ok">✓ 입고 도크 → 호퍼 → 6공정 → 출하 도크 동선 연결</li>
+              </ul>
+              <button id="btn-deploy-to-plant04" class="btn-deploy-plant" type="button">
+                현업생기 설비·레이아웃 확정 &amp; PLANT 04 배치
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Deployment Sign-Off Modal -->
+    <section id="me-deploy-modal" class="me-modal hidden" role="dialog" aria-labelledby="me-modal-title">
+      <div class="me-modal-card">
+        <div class="me-modal-kicker">PLANT ENGINEERING DEPLOYMENT // SHOP-FLOOR READY</div>
+        <h2 id="me-modal-title" class="me-modal-title">LAYOUT &amp; EQUIPMENT DEPLOYED</h2>
+        <p class="me-modal-lead">
+          제작된 6대 공정 설비(자동화·반자동·수작업 워크스테이션)와 최적 공장 배치 레이아웃이 PLANT 04 실제 3D 현장에 설치되었습니다. 지금 바로 공장으로 이동해 지게차와 3인칭 오퍼레이터로 가동할 수 있습니다.
+        </p>
+
+        <div class="me-modal-specs">
+          <div class="spec-row">
+            <span>현업생기 배치 승인 코드</span>
+            <strong id="mod-layout-code">ME-I4-TMERGE-94</strong>
+          </div>
+          <div class="spec-row">
+            <span>적용 레이아웃 위상</span>
+            <strong id="mod-topo-name" class="val-cyan">T자형 서브라인 합류</strong>
+          </div>
+          <div class="spec-row">
+            <span>설비 / 수작업 인력 구성</span>
+            <strong id="mod-equip-mix">자동 3 · 반자동 2 · 수작업 1 (상주 4명)</strong>
+          </div>
+          <div class="spec-row">
+            <span>총 투자비 · 시간당 생산성</span>
+            <strong id="mod-capex-jph" class="val-amber">$1,890k · 86.7 JPH</strong>
+          </div>
+        </div>
+
+        <div class="me-modal-actions">
+          <a href="./index.html" class="btn-deploy-plant link-deploy">
+            04. PLANT 04 양산 공장으로 이동하여 현장 가동 →
+          </a>
+          <button id="btn-close-me-modal" class="seg-btn" type="button">
+            현업생기 스튜디오 계속 편집
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/me/meMain.ts"></script>
+  </body>
+</html>

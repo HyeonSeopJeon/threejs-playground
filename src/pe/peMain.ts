@@ -530,7 +530,7 @@ function renderLobTab(): void {
 
   btnApprove.disabled = !m.allPassed;
   btnApprove.textContent = m.allPassed
-    ? '생산기술 공정표 최종 승인 & PLANT 04 이관'
+    ? '선행생기 공정표 승인 & 현업생기 이관'
     : '오류 항목 해결 후 공정 승인 가능';
 
   // Draw Station Cycle Time vs Takt Time Bar Chart

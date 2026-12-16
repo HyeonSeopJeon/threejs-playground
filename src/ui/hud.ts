@@ -1,4 +1,9 @@
 import { ActivePlantEngineSpec } from '../engine/i4SpecStore';
+import {
+  computeStationMetrics,
+  loadApprovedMELayout,
+  MEStationDesign,
+} from '../me/meTypes';
 import { loadApprovedPEPlan } from '../pe/peTypes';
 import {
   CameraMode,
@@ -525,12 +530,13 @@ export class HudController {
     const statsEl = document.getElementById('intro-spec-stats');
     const scadaSpecEl = document.getElementById('scada-active-spec');
     const peLineEl = document.getElementById('intro-pe-plan-line');
+    const meLineEl = document.getElementById('intro-me-layout-line');
 
     const aspLabel = spec.aspiration === 'turbo' ? 'TWIN-SCROLL TURBO' : 'NATURALLY ASPIRATED';
     if (badgeEl) {
       badgeEl.textContent = spec.fromLabCertification
-        ? 'R&D 연구소 양산 인증 스펙 이관됨'
-        : 'OEM 표준 기준 스펙 (연구소에서 커스텀 인증 가능)';
+        ? '01 R&D 연구소 양산 인증 스펙 이관됨'
+        : '01 R&D OEM 기준 스펙 (연구소에서 커스텀 인증 가능)';
       badgeEl.classList.toggle('is-certified', spec.fromLabCertification);
     }
     if (codeEl) {
@@ -543,19 +549,45 @@ export class HudController {
     const pePlan = loadApprovedPEPlan();
     if (peLineEl) {
       if (pePlan) {
-        peLineEl.textContent = `✓ 생산기술 승인 공정표 이관됨: ${pePlan.planCode} (블록 ${pePlan.blockSequence.length}OP · 헤드 ${pePlan.headSequence.length}OP · 조립 9단계 · LOB ${pePlan.lineBalancePct}%)`;
+        peLineEl.textContent = `✓ 02 선행생기 공정표: ${pePlan.planCode} (블록 ${pePlan.blockSequence.length}OP · 헤드 ${pePlan.headSequence.length}OP · 조립 9단계)`;
         peLineEl.style.color = '#58c47c';
       } else {
         peLineEl.textContent =
-          '생산기술 공정표: 표준 4공정 기본 적용 (생산기술 스튜디오에서 가공·조립 공정 승인 가능)';
+          '02 선행생기 공정표: 표준 블록·헤드 가공 및 9단계 조립 루팅 적용 중';
         peLineEl.style.color = '#59a9d4';
       }
     }
 
+    const mePlan = loadApprovedMELayout();
+    if (meLineEl) {
+      if (mePlan) {
+        const autoC = mePlan.stations.filter((s) => s.grade === 'full_auto').length;
+        const semiC = mePlan.stations.filter((s) => s.grade === 'semi_auto').length;
+        const manC = mePlan.stations.filter((s) => s.grade === 'manual').length;
+        meLineEl.textContent = `✓ 03 현업생기 배치: ${mePlan.layoutCode} (${mePlan.topologyNameKo} · 자동${autoC}/반자동${semiC}/수작업${manC})`;
+        meLineEl.style.color = '#f3c64f';
+
+        const st10 = mePlan.stations.find((s) => s.id === 'st10_block_cnc');
+        const st40 = mePlan.stations.find((s) => s.id === 'st40_long_block');
+        const r1 = document.getElementById('scada-row1-title');
+        const r2 = document.getElementById('scada-row2-title');
+        if (r1 && st10) r1.textContent = `OP-10 ${computeStationMetrics(st10).equipmentTitle}`;
+        if (r2 && st40) r2.textContent = `OP-40 ${computeStationMetrics(st40).equipmentTitle}`;
+      } else {
+        meLineEl.textContent =
+          '03 현업생기 설비·배치: T자형 서브라인 합류 표준 하이브리드 설비 배치 중 (현업생기에서 변경 가능)';
+        meLineEl.style.color = '#adb6c2';
+      }
+    }
+
     if (scadaSpecEl) {
-      scadaSpecEl.textContent = pePlan
-        ? `${spec.engineCode} · ${pePlan.planCode} (LOB ${pePlan.lineBalancePct}%)`
-        : `${spec.engineCode} · ${spec.peakPowerPs} PS / ${spec.peakTorqueNm} Nm`;
+      if (mePlan) {
+        scadaSpecEl.textContent = `${spec.engineCode} · ${mePlan.layoutCode} (${mePlan.topologyNameKo})`;
+      } else if (pePlan) {
+        scadaSpecEl.textContent = `${spec.engineCode} · ${pePlan.planCode} (LOB ${pePlan.lineBalancePct}%)`;
+      } else {
+        scadaSpecEl.textContent = `${spec.engineCode} · ${spec.peakPowerPs} PS / ${spec.peakTorqueNm} Nm`;
+      }
     }
   }
 
@@ -714,6 +746,9 @@ export class HudController {
     forkliftX: number;
     forkliftZ: number;
     machines: MachineState[];
+    placedStations?: MEStationDesign[];
+    flowPathPoints?: Array<{ x: number; z: number }>;
+    sublinePathPoints?: Array<{ x: number; z: number }> | null;
     pallets: CargoPallet[];
     waypoint: WaypointInfo | null;
     time: number;
@@ -724,49 +759,76 @@ export class HudController {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Dark industrial radar background
     ctx.fillStyle = '#0e141b';
     ctx.fillRect(0, 0, w, h);
 
     const cx = w * 0.5;
     const cy = h * 0.58;
-    const scale = 5.1; // pixels per meter
+    const scale = 5.1;
 
     ctx.save();
     ctx.translate(cx, cy);
-    // Rotate map by cameraYaw so camera look direction points UP on radar
     ctx.rotate(params.cameraYaw);
     ctx.translate(-params.focusX * scale, -params.focusZ * scale);
 
-    // Factory floor slab (-22..22, -17..17)
     ctx.fillStyle = '#18212c';
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
     ctx.lineWidth = 1.5;
     ctx.fillRect(-22 * scale, -17 * scale, 44 * scale, 34 * scale);
     ctx.strokeRect(-22 * scale, -17 * scale, 44 * scale, 34 * scale);
 
-    // Forklift road lanes
     ctx.fillStyle = 'rgba(229, 169, 60, 0.08)';
-    ctx.fillRect(-19 * scale, 3.2 * scale, 38 * scale, 5.5 * scale);
+    ctx.fillRect(-19 * scale, 3.4 * scale, 38 * scale, 4.3 * scale);
 
-    // Mezzanine Control Room (-6..6, -16..-10.5)
     ctx.fillStyle = 'rgba(89, 169, 212, 0.16)';
     ctx.strokeStyle = 'rgba(89, 169, 212, 0.5)';
     ctx.lineWidth = 1;
     ctx.fillRect(-6 * scale, -16 * scale, 12 * scale, 5.2 * scale);
     ctx.strokeRect(-6 * scale, -16 * scale, 12 * scale, 5.2 * scale);
 
-    // Raw Dock Zone (-20..-12.5, 5..14)
     ctx.fillStyle = 'rgba(88, 196, 124, 0.14)';
     ctx.fillRect(-20 * scale, 5.5 * scale, 7.5 * scale, 8.5 * scale);
 
-    // Outbound Shipping Bay (12.5..20, 4.5..14)
     ctx.fillStyle = 'rgba(229, 169, 60, 0.15)';
     ctx.fillRect(12.5 * scale, 4.5 * scale, 7.5 * scale, 9.5 * scale);
 
-    // Main Assembly Conveyor Spine (-12..14, -4.2..-1.8)
-    ctx.fillStyle = '#2a3646';
-    ctx.fillRect(-12 * scale, -4.1 * scale, 26 * scale, 2.2 * scale);
+    // Dynamic Shop-Floor ME Conveyor Spine & Sub-Line Polyline!
+    if (params.flowPathPoints && params.flowPathPoints.length > 1) {
+      ctx.strokeStyle = '#33465c';
+      ctx.lineWidth = 7;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      params.flowPathPoints.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x * scale, pt.z * scale);
+        else ctx.lineTo(pt.x * scale, pt.z * scale);
+      });
+      ctx.stroke();
+
+      if (params.sublinePathPoints && params.sublinePathPoints.length > 1) {
+        ctx.beginPath();
+        params.sublinePathPoints.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x * scale, pt.z * scale);
+          else ctx.lineTo(pt.x * scale, pt.z * scale);
+        });
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = '#2a3646';
+      ctx.fillRect(-12 * scale, -4.1 * scale, 26 * scale, 2.2 * scale);
+    }
+
+    // Placed Station Footprints on Radar (color-tinted by Full-Auto / Semi-Auto / Manual!)
+    if (params.placedStations) {
+      for (const st of params.placedStations) {
+        ctx.fillStyle =
+          st.grade === 'full_auto'
+            ? 'rgba(89, 169, 212, 0.45)'
+            : st.grade === 'semi_auto'
+              ? 'rgba(229, 169, 60, 0.45)'
+              : 'rgba(88, 196, 124, 0.48)';
+        ctx.fillRect(st.x * scale - 6, st.z * scale - 5, 12, 10);
+      }
+    }
 
     // GPS Route Line to Active Waypoint (Rockstar signature!)
     if (params.waypoint) {

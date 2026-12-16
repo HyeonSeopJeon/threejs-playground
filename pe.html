@@ -10,7 +10,7 @@
       name="description"
       content="Three.js 기반 생산기술본부(PE) 공정 설계 시뮬레이터 — I4 실린더 블록·실린더 헤드 3D CNC 가공 부위/툴패스 설계, 9단계 조립 순서 간섭(DFA) 검증 및 라인 밸런싱(LOB) 승인"
     />
-    <title>PE STUDIO // 생산기술 가공·조립 공정 설계</title>
+    <title>선행생기 STUDIO // 가공 부위 · 조립 순서(DFA) 설계</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -25,30 +25,35 @@
   </head>
   <body>
     <div class="pe-shell">
-      <!-- Top OEM 3-Stage Organization Pipeline Header -->
+      <!-- Top OEM 4-Stage Organization Pipeline Header -->
       <header class="pe-header">
         <div class="pe-brand">
-          <div class="pe-kicker">PRODUCTION ENGINEERING DIVISION // PROCESS &amp; DFA STUDIO</div>
+          <div class="pe-kicker">ADVANCED PRODUCTION ENGINEERING // 선행생산기술 (CAM &amp; DFA)</div>
           <div class="pe-title-row">
-            <h1>I4 PROCESS ENGINEERING</h1>
-            <span id="pe-approval-badge" class="pe-badge pe-badge--pending">공정 설계 진행 중</span>
+            <h1>선행생산기술 (가공 · 조립순서 설계)</h1>
+            <span id="pe-approval-badge" class="pe-badge pe-badge--pending">선행 공정 설계 중</span>
           </div>
         </div>
 
-        <!-- 3-Stage Development Pipeline Breadcrumb -->
-        <nav class="pipeline-nav" aria-label="개발-생산기술-공장 3단계 파이프라인">
+        <!-- 4-Stage Development Pipeline Breadcrumb -->
+        <nav class="pipeline-nav" aria-label="4단계 파워트레인 개발 파이프라인">
           <a href="./lab.html" class="pipe-step pipe-step--done">
             <span class="pipe-num">01</span>
-            <span>R&amp;D 엔진설계</span>
+            <span>R&amp;D 연구소</span>
           </a>
           <span class="pipe-arrow">→</span>
           <span class="pipe-step pipe-step--active" aria-current="page">
             <span class="pipe-num">02</span>
-            <span>생산기술 공정설계</span>
+            <span>선행생기</span>
           </span>
           <span class="pipe-arrow">→</span>
-          <a href="./index.html" class="pipe-step pipe-step--next">
+          <a href="./me.html" class="pipe-step pipe-step--next">
             <span class="pipe-num">03</span>
+            <span>현업생기</span>
+          </a>
+          <span class="pipe-arrow">→</span>
+          <a href="./index.html" class="pipe-step pipe-step--next">
+            <span class="pipe-num">04</span>
             <span>PLANT 04 공장</span>
           </a>
         </nav>
@@ -225,7 +230,7 @@
                 <li id="chk-takt" class="chk-item pass">✓ 병목 공정 택트 타임(Takt) 충족 여부</li>
               </ul>
               <button id="btn-approve-pe-plan" class="btn-release" type="button">
-                생산기술 공정표 최종 승인 &amp; PLANT 04 이관
+                선행생기 공정표 승인 &amp; 현업생기 이관
               </button>
             </div>
           </div>
@@ -236,15 +241,15 @@
     <!-- Official PE Process Plan Sign-Off Modal -->
     <section id="pe-release-modal" class="pe-modal hidden" role="dialog" aria-labelledby="pe-modal-title">
       <div class="pe-modal-card">
-        <div class="pe-modal-kicker">PRODUCTION ENGINEERING SIGN-OFF // PROCESS SHEET RELEASED</div>
-        <h2 id="pe-modal-title" class="pe-modal-title">PROCESS PLAN APPROVED</h2>
+        <div class="pe-modal-kicker">ADVANCED PE SIGN-OFF // HANDOFF TO PLANT ENGINEERING</div>
+        <h2 id="pe-modal-title" class="pe-modal-title">선행생기 공정표 출도 완료</h2>
         <p class="pe-modal-lead">
-          실린더 블록(6공정), 실린더 헤드(5공정) CNC 가공 루팅 및 I4 9단계 조립 순서(DFA) 검증이 완료되었습니다. 승인된 생산기술 공정표가 PLANT 04 양산 공장에 자동 이관되었습니다.
+          실린더 블록(6공정), 실린더 헤드(5공정) 가공 루팅 및 I4 9단계 조립 순서(DFA)가 확정되었습니다. 이제 03. 현업생기(설비·수작업 제작 및 공장 최적 레이아웃 생성) 단계로 이관합니다.
         </p>
 
         <div class="pe-modal-specs">
           <div class="spec-row">
-            <span>공정표 승인 코드</span>
+            <span>선행생기 승인 코드</span>
             <strong id="rel-plan-code">PE-I4-2026-REV1</strong>
           </div>
           <div class="spec-row">
@@ -256,17 +261,17 @@
             <strong class="val-green">9단계 물리 간섭 0건 (PASS)</strong>
           </div>
           <div class="spec-row">
-            <span>병목 사이클 · 라인 효율</span>
+            <span>기초 병목 · 라인 효율</span>
             <strong id="rel-lob-summary" class="val-amber">42.0초 · LOB 86%</strong>
           </div>
         </div>
 
         <div class="pe-modal-actions">
-          <a href="./index.html" class="btn-release link-release">
-            승인된 공정표로 PLANT 04 공장 가동 →
+          <a href="./me.html" class="btn-release link-release">
+            03. 현업생기 설비 제작 · 최적 레이아웃 생성으로 이동 →
           </a>
           <button id="btn-close-release-modal" class="seg-btn" type="button">
-            생산기술 워크벤치 계속 작업
+            선행생기 워크벤치 계속 작업
           </button>
         </div>
       </div>

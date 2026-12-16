@@ -16,7 +16,6 @@ if (!canvas) {
   throw new Error('Canvas #factory-canvas missing');
 }
 
-// 1. Renderer, Scene & Camera Setup
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
@@ -33,7 +32,6 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#0d1219');
 scene.fog = new THREE.FogExp2('#0d1219', 0.015);
 
-// Procedural IBL reflections for realistic brushed steel & CNC machined aluminum blocks
 const pmrem = new THREE.PMREMGenerator(renderer);
 const roomEnv = new RoomEnvironment();
 scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
@@ -48,7 +46,6 @@ const camera = new THREE.PerspectiveCamera(
   120,
 );
 
-// 2. Subsystems Initialization
 const sound = new IndustrialSoundEngine();
 const textures = createFactoryTextures();
 const world = new FactoryWorld(scene, textures);
@@ -56,7 +53,6 @@ const particles = new IndustrialParticles(scene);
 const operator = new OperatorCharacter(scene);
 const forklift = new HeavyForklift(scene);
 
-// Camera State
 let cameraMode: CameraMode = 'chase_near';
 let cameraYaw = 0;
 let cameraPitch = 0.28;
@@ -174,7 +170,6 @@ hud = new HudController(canvas, {
   },
 });
 
-// Render active R&D Certified Engine Spec Banner in Intro & SCADA
 function syncActiveSpecBanner(): void {
   const spec = sim.reloadCertifiedSpec();
   hud.setActiveEngineSpec(spec);
@@ -185,9 +180,17 @@ function resetEntitiesForNewSession(guided: boolean): void {
     forklift.loadedPallet.mesh.parent?.remove(forklift.loadedPallet.mesh);
     forklift.loadedPallet = null;
   }
+  sim.startSession(guided);
+  syncActiveSpecBanner();
+
   operator.inForklift = false;
   operator.setCarrying(null);
-  operator.position.set(-8.2, 0, 2.6);
+  // Spawn cleanly in the Forklift/Operator aisle South of Master Switch Pedestal
+  operator.position.set(
+    THREE.MathUtils.clamp(world.masterSwitchPos.x, -16, 12),
+    0,
+    Math.max(3.6, world.masterSwitchPos.z + 2.4),
+  );
   operator.heading = Math.PI;
 
   forklift.occupied = false;
@@ -198,9 +201,6 @@ function resetEntitiesForNewSession(guided: boolean): void {
   cameraMode = 'chase_near';
   cameraYaw = 0;
   cameraPitch = 0.28;
-
-  sim.startSession(guided);
-  syncActiveSpecBanner();
 }
 
 const introModal = document.getElementById('intro-modal')!;
@@ -220,26 +220,29 @@ document.getElementById('btn-start-sandbox')?.addEventListener('click', () => {
   resetEntitiesForNewSession(false);
 });
 
-// 3. Context-Sensitive Interaction Resolver (On-Foot & In-Forklift)
+// Context-Sensitive Interaction Resolver dynamically aligned to active ME Layout!
 function resolveInteraction(): {
   option: InteractionOption | null;
   vehicleHint: { show: boolean; label: string };
 } {
+  const hopDrop = world.hopperDropPos;
+  const masterPos = world.masterSwitchPos;
+
   if (operator.inForklift) {
     const forkPos = forklift.getForkWorldPosition();
 
     if (forklift.loadedPallet) {
       if (
         forklift.loadedPallet.kind === 'raw_steel' &&
-        Math.hypot(forkPos.x - -11.4, forkPos.z - 0.45) < 3.1
+        Math.hypot(forkPos.x - hopDrop.x, forkPos.z - hopDrop.z) < 3.2
       ) {
         return {
           option: {
             id: 'forklift-unload-hopper',
             keyHint: 'E',
             mobileLabel: '블록 투입',
-            title: 'OP-10 호퍼에 주조 실린더 블록 하역 (+3 EA)',
-            subtitle: 'A356-T6 알루미늄 실린더 블록 3개를 CNC 가공 라인에 투입합니다.',
+            title: '투입 호퍼에 주조 실린더 블록 하역 (+3 EA)',
+            subtitle: 'A356-T6 알루미늄 실린더 블록 3개를 가공 라인에 투입합니다.',
             accent: 'green',
             execute: () => {
               const pal = forklift.loadedPallet;
@@ -257,14 +260,15 @@ function resolveInteraction(): {
         forklift.loadedPallet.kind === 'finished_goods' &&
         Math.hypot(forkPos.x - 14.2, forkPos.z - 9.5) < 3.4
       ) {
-        const payout = sim.activeSpec.fromLabCertification ? '$4,200' : '$3,600';
+        let payoutNum = sim.activeSpec.fromLabCertification ? 4200 : 3600;
+        if (sim.activeMELayout) payoutNum += 400;
         return {
           option: {
             id: 'forklift-unload-ship',
             keyHint: 'E',
             mobileLabel: '엔진 출하',
-            title: `출하 트럭에 ${sim.activeSpec.engineCode} 엔진 상차 (+${payout})`,
-            subtitle: 'OP-80 콜드테스트 합격 I4 2.0L 완조립 엔진을 출하 컨테이너에 적재합니다.',
+            title: `출하 트럭에 ${sim.activeSpec.engineCode} 상차 (+$${payoutNum.toLocaleString()})`,
+            subtitle: 'OP-60 콜드테스트 합격 I4 2.0L 완조립 엔진을 출하 컨테이너에 적재합니다.',
             accent: 'amber',
             execute: () => {
               const pal = forklift.loadedPallet;
@@ -296,7 +300,7 @@ function resolveInteraction(): {
     }
 
     let nearestPallet = null;
-    let bestDist = 2.9;
+    let bestDist = 3.0;
     for (const p of sim.pallets) {
       if (p.pickedUp) continue;
       const d = Math.hypot(forkPos.x - p.position.x, forkPos.z - p.position.z);
@@ -318,7 +322,7 @@ function resolveInteraction(): {
             ? '알루미늄 실린더 블록 팔레트 상차 (3 EA)'
             : `${sim.activeSpec.engineCode} 완조립 엔진 스키드 상차`,
           subtitle: isRaw
-            ? 'OP-10 CNC 가공 호퍼로 운반할 주조 블록 팔레트를 들어 올립니다.'
+            ? '투입 호퍼로 운반할 주조 블록 팔레트를 들어 올립니다.'
             : '출하 트럭 도크로 운반할 EOL 합격 I4 엔진을 들어 올립니다.',
           accent: isRaw ? 'green' : 'amber',
           execute: () => {
@@ -344,13 +348,16 @@ function resolveInteraction(): {
     Math.hypot(px - forklift.position.x, pz - forklift.position.z) <= 3.3 && py < 0.6;
   const vehicleHint = { show: nearForklift, label: '지게차 탑승' };
 
-  if (operator.carryingKind === 'raw_steel' && Math.hypot(px - -11.4, pz - 0.45) < 2.6) {
+  if (
+    operator.carryingKind === 'raw_steel' &&
+    Math.hypot(px - hopDrop.x, pz - hopDrop.z) < 2.8
+  ) {
     return {
       option: {
         id: 'foot-drop-hopper',
         keyHint: 'E',
         mobileLabel: '블록 투입',
-        title: 'OP-10 투입 호퍼에 알루미늄 주조 블록 적재 (+1 EA)',
+        title: '투입 호퍼에 알루미늄 주조 블록 적재 (+1 EA)',
         subtitle: '운반 중인 실린더 블록을 가공 라인 투입구에 장전합니다.',
         accent: 'green',
         execute: () => {
@@ -380,7 +387,6 @@ function resolveInteraction(): {
     };
   }
 
-  // 2nd-Floor Mezzanine SCADA Console
   if (py > 2.0 && Math.hypot(px - 1.0, pz - -12.1) < 2.8) {
     return {
       option: {
@@ -390,7 +396,7 @@ function resolveInteraction(): {
         title: hud.isScadaVisible()
           ? '중앙 관제 콘솔 닫기'
           : '2층 중앙 관제(I4 SCADA & CCTV) 접속',
-        subtitle: 'CNC·로봇 조립 라인 속도, 원격 냉각·리셋 및 4채널 CCTV를 제어합니다.',
+        subtitle: '현업생기 레이아웃 설비 상태, 원격 냉각·리셋 및 4채널 CCTV를 제어합니다.',
         accent: 'cyan',
         execute: () => {
           hud.toggleScada();
@@ -400,20 +406,19 @@ function resolveInteraction(): {
     };
   }
 
-  // OP-10 CNC Maintenance Pedestal
   const cnc = sim.machines.find((m) => m.id === 'cnc')!;
-  if (py < 0.6 && Math.hypot(px - cnc.interactPos.x, pz - cnc.interactPos.z) < 2.35) {
+  if (py < 0.6 && Math.hypot(px - cnc.interactPos.x, pz - cnc.interactPos.z) < 2.5) {
     if (cnc.fault !== 'none' || cnc.temp > 68) {
       return {
         option: {
           id: 'repair-cnc',
           keyHint: 'E 홀드',
-          mobileLabel: 'CNC 냉각',
+          mobileLabel: '가공 정비',
           title:
             cnc.fault === 'overheat'
-              ? 'OP-10 CNC 스핀들 비상 절삭유 냉각 및 툴 리셋 (길게 누르기)'
-              : 'OP-10 CNC 스핀들 예방 냉각 밸브 개방 (길게 누르기)',
-          subtitle: `현재 스핀들 온도 ${cnc.temp.toFixed(0)}°C — 보어 호닝 공차 유지를 위해 냉각합니다.`,
+              ? 'OP-10 블록 가공 설비 비상 냉각 및 리셋 (길게 누르기)'
+              : 'OP-10 블록 가공 설비 예방 냉각 밸브 개방 (길게 누르기)',
+          subtitle: `현재 온도 ${cnc.temp.toFixed(0)}°C — 호닝 공차 유지를 위해 냉각합니다.`,
           accent: cnc.fault === 'overheat' ? 'red' : 'amber',
           holdDuration: 0.95,
           execute: () => {
@@ -425,17 +430,16 @@ function resolveInteraction(): {
     }
   }
 
-  // OP-30 6-Axis Assembly Robot Maintenance Pedestal
   const assembly = sim.machines.find((m) => m.id === 'assembly')!;
-  if (py < 0.6 && Math.hypot(px - assembly.interactPos.x, pz - assembly.interactPos.z) < 2.35) {
+  if (py < 0.6 && Math.hypot(px - assembly.interactPos.x, pz - assembly.interactPos.z) < 2.5) {
     if (assembly.fault !== 'none') {
       return {
         option: {
           id: 'repair-assembly',
           keyHint: 'E 홀드',
-          mobileLabel: '로봇 수리',
-          title: 'OP-30 16V 헤드 조립 로봇 너트러너 리셋 (길게 누르기)',
-          subtitle: '체결 토크 걸림을 해제하고 로봇 서보 원점을 재보정합니다.',
+          mobileLabel: '조립 조치',
+          title: 'OP-30/40 블록·헤드 조립 토크/포카요케 리셋 (길게 누르기)',
+          subtitle: '체결 이상을 복구하고 스테이션 안돈 경보를 해제합니다.',
           accent: 'red',
           holdDuration: 0.95,
           execute: () => {
@@ -447,17 +451,16 @@ function resolveInteraction(): {
     }
   }
 
-  // Master I4 Line Breaker Pedestal (x = -8.2, z = -1.1)
-  if (py < 0.6 && Math.hypot(px - -8.2, pz - -1.0) < 2.2) {
+  if (py < 0.6 && Math.hypot(px - masterPos.x, pz - masterPos.z) < 2.4) {
     return {
       option: {
         id: 'master-line-switch',
         keyHint: 'E',
         mobileLabel: sim.linePowered ? '라인 정지' : '라인 가동',
         title: sim.linePowered
-          ? 'I4 엔진 가공·조립 라인 일시 정지'
+          ? 'I4 엔진 생산 라인 일시 정지'
           : `${sim.activeSpec.engineCode} 생산 라인 전원 투입 (START)`,
-        subtitle: 'OP-10 CNC 가공, OP-30 로봇 조립, OP-70 드레스업 및 OP-80 콜드테스트에 전원을 공급합니다.',
+        subtitle: '현업생기에서 배치한 6개 공정 설비 및 수작업 스테이션 라인을 가동합니다.',
         accent: sim.linePowered ? 'amber' : 'green',
         execute: () => {
           sim.toggleLinePower();
@@ -467,11 +470,10 @@ function resolveInteraction(): {
     };
   }
 
-  // Manual Pickup on Foot
   if (!operator.carryingKind && py < 0.6) {
     for (const p of sim.pallets) {
       if (p.pickedUp) continue;
-      if (Math.hypot(px - p.position.x, pz - p.position.z) < 2.1) {
+      if (Math.hypot(px - p.position.x, pz - p.position.z) < 2.2) {
         const isRaw = p.kind === 'raw_steel';
         return {
           option: {
@@ -500,12 +502,12 @@ function resolveInteraction(): {
   return { option: null, vehicleHint };
 }
 
-// 4. Hybrid Rockstar Camera Controller (3rd-Person + Tactical + 4 Live CCTV Feeds)
+// Hybrid Rockstar Camera Controller dynamically tracking placed ME stations on CCTV!
 function updateCamera(dt: number, elapsed: number): void {
   if (!simulationStarted) {
     const angle = elapsed * 0.14;
-    camera.position.set(Math.sin(angle) * 15, 7.5, 11 + Math.cos(angle) * 3);
-    camera.lookAt(0, 1.5, -3);
+    camera.position.set(Math.sin(angle) * 15, 8.2, 11.5 + Math.cos(angle) * 3);
+    camera.lookAt(0, 1.4, -2.5);
     return;
   }
 
@@ -530,6 +532,10 @@ function updateCamera(dt: number, elapsed: number): void {
 
   const targetPos = new THREE.Vector3();
   const targetLook = new THREE.Vector3();
+
+  const cnc = sim.machines.find((m) => m.id === 'cnc')!;
+  const assy = sim.machines.find((m) => m.id === 'assembly')!;
+  const eol = sim.machines.find((m) => m.id === 'eol')!;
 
   if (cameraMode === 'chase_near' || cameraMode === 'chase_far') {
     const dist =
@@ -557,25 +563,22 @@ function updateCamera(dt: number, elapsed: number): void {
   } else if (cameraMode === 'tactical_high') {
     targetPos.set(
       THREE.MathUtils.clamp(focusPos.x * 0.65, -14, 14),
-      16.5,
+      17.5,
       THREE.MathUtils.clamp(focusPos.z + 12.5, -4, 16.2),
     );
     targetLook.set(focusPos.x * 0.8, 0.8, focusPos.z - 1.5);
   } else if (cameraMode === 'cctv_1') {
-    targetPos.set(1.0, 5.4, -9.8);
-    targetLook.set(0.5 + Math.sin(elapsed * 0.35) * 2.5, 1.0, -1.5);
+    targetPos.set(1.0, 5.8, -9.7);
+    targetLook.set(0.5 + Math.sin(elapsed * 0.35) * 2.5, 1.0, -2.0);
   } else if (cameraMode === 'cctv_2') {
-    // CAM 02: OP-10 5-Axis CNC Bore Honing Cell
-    targetPos.set(-9.2, 4.3, 1.3);
-    targetLook.set(-5.4, 1.5, -3.0);
+    targetPos.set(cnc.position.x - 3.6, 4.4, cnc.position.z + 4.2);
+    targetLook.set(cnc.position.x, 1.4, cnc.position.z);
   } else if (cameraMode === 'cctv_3') {
-    // CAM 03: OP-30 6-Axis Crank/Head Assembly Robot Cell
-    targetPos.set(4.5, 4.2, 1.3);
-    targetLook.set(0.8, 1.4, -3.1);
+    targetPos.set(assy.position.x + 3.6, 4.3, assy.position.z + 4.2);
+    targetLook.set(assy.position.x, 1.4, assy.position.z);
   } else {
-    // CAM 04: OP-80 EOL Cold-Test & Shipping Dock
-    targetPos.set(11.5, 5.8, 6.8);
-    targetLook.set(11.8 + Math.sin(elapsed * 0.3) * 2.5, 1.1, -1.6);
+    targetPos.set(eol.position.x - 2.0, 5.8, eol.position.z + 7.5);
+    targetLook.set(eol.position.x + 1.0, 1.1, eol.position.z);
   }
 
   const lerpRate = cameraMode.startsWith('cctv_') ? 12 : 10;
@@ -598,7 +601,6 @@ window.addEventListener('resize', () => {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 });
 
-// Pre-populate ambient live I4 production line behind intro modal
 sim.startSession(false);
 syncActiveSpecBanner();
 
@@ -691,6 +693,9 @@ function tick(): void {
       forkliftX: forklift.position.x,
       forkliftZ: forklift.position.z,
       machines: sim.machines,
+      placedStations: sim.placedStations,
+      flowPathPoints: world.flowPathPoints,
+      sublinePathPoints: world.sublinePathPoints,
       pallets: sim.pallets,
       waypoint,
       time: elapsed,
