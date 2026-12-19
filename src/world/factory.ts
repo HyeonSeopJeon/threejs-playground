@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { AspirationMode } from '../engine/i4Physics';
 import {
+  buildCylinderHeadWorkpieceVisual,
   buildI4CargoPalletMesh,
   buildI4WorkpieceVisual,
 } from '../engine/i4WorkpieceMesh';
-import { applyTopologyCoordinates } from '../me/meLayoutEngine';
+import {
+  applyTopologyCoordinates,
+  splitStationsByLine,
+} from '../me/meLayoutEngine';
 import {
   animateMEStation3D,
   buildMEStation3D,
@@ -12,12 +16,15 @@ import {
 } from '../me/meStationBuilder3D';
 import {
   ApprovedMELayoutPlan,
+  buildMEStationsFromPEPlan,
   computeStationMetrics,
-  createDefaultMEStations,
   LayoutTopologyId,
+  LineAnchorSet,
   MEStationDesign,
   MEStationId,
+  PartitionWallSpec,
 } from '../me/meTypes';
+import { ApprovedPEProcessPlan } from '../pe/peTypes';
 import {
   CargoPallet,
   ColliderBox,
@@ -38,13 +45,27 @@ export class FactoryWorld {
   public masterSwitchLamp!: THREE.Mesh;
   public hopperBars: THREE.Mesh[] = [];
 
-  // Dynamic Layout Anchor Coordinates for Simulation & Player Interaction
-  public hopperPos = new THREE.Vector3(-12.2, 0, -2.3);
-  public hopperDropPos = new THREE.Vector3(-12.2, 0, 0.35);
-  public masterSwitchPos = new THREE.Vector3(-9.8, 0, -0.35);
-  public stagingPos = new THREE.Vector3(15.3, 0, -0.8);
-  public flowPathPoints: Array<{ x: number; z: number }> = [];
-  public sublinePathPoints: Array<{ x: number; z: number }> | null = null;
+  // Dynamic Layout Anchor Coordinates for 3 Separated Lines
+  public anchors: LineAnchorSet = {
+    blockHopperPos: { x: -17.4, z: -1.8 },
+    blockWasherPos: { x: 4.2, z: -1.8 },
+    headLoaderPos: { x: -17.4, z: -6.6 },
+    headWasherPos: { x: 1.2, z: -6.6 },
+    assemblyEntryPos: { x: 11.4, z: 10.2 },
+    stagingPos: { x: 13.6, z: 14.2 },
+    partitionWalls: [],
+    machiningZoneRect: { minX: -19.8, maxX: 6.8, minZ: -8.6, maxZ: 2.2 },
+    assemblyZoneRect: { minX: -11.8, maxX: 12.6, minZ: 8.4, maxZ: 16.2 },
+  };
+  public hopperPos = new THREE.Vector3(-17.4, 0, -1.8);
+  public hopperDropPos = new THREE.Vector3(-17.4, 0, 1.0);
+  public masterSwitchPos = new THREE.Vector3(-14.6, 0, 1.6);
+  public stagingPos = new THREE.Vector3(13.6, 0, 14.2);
+
+  public blockFlowPoints: Array<{ x: number; z: number }> = [];
+  public headFlowPoints: Array<{ x: number; z: number }> = [];
+  public assemblyFlowPoints: Array<{ x: number; z: number }> = [];
+  public activePartitionWalls: PartitionWallSpec[] = [];
 
   private waypointCorona!: THREE.Group;
   private waypointCylinderMat!: THREE.MeshBasicMaterial;
@@ -83,15 +104,17 @@ export class FactoryWorld {
   }
 
   /**
-   * Reconstructs the entire 3D Production Floor using the Shop-Floor ME equipment/manual
-   * workstation designs and optimal layout coordinates!
+   * Reconstructs the entire 3D Production Floor using all PE-distributed stations
+   * separated into Line A (Block Machining), Line B (Head Machining), and Line C (Clean Assembly + EOL).
    */
   public applyMELayout(
     plan: ApprovedMELayoutPlan | null,
+    pePlan: ApprovedPEProcessPlan | null,
     aspiration: AspirationMode,
   ): {
     topology: LayoutTopologyId;
     stations: MEStationDesign[];
+    anchors: LineAnchorSet;
   } {
     while (this.dynamicLineGroup.children.length > 0) {
       this.dynamicLineGroup.remove(this.dynamicLineGroup.children[0]);
@@ -100,27 +123,37 @@ export class FactoryWorld {
     this.hopperBars = [];
     this.dynamicColliders = [];
 
-    let topology: LayoutTopologyId = 't_subline_merge';
+    let topology: LayoutTopologyId = 'north_south_shops';
     let stations: MEStationDesign[];
-    let hPos: { x: number; z: number };
-    let sPos: { x: number; z: number };
+    let anchors: LineAnchorSet;
 
-    if (plan && plan.stations.length >= 6) {
+    if (plan && plan.schemaVersion === 2 && plan.anchors && plan.stations.length >= 10) {
       topology = plan.topology;
       stations = plan.stations.map((s) => ({ ...s }));
-      hPos = { ...plan.hopperPos };
-      sPos = { ...plan.stagingPos };
+      anchors = structuredClone(plan.anchors);
     } else {
-      const fallback = applyTopologyCoordinates(createDefaultMEStations(), 't_subline_merge');
-      topology = 't_subline_merge';
+      const generated = buildMEStationsFromPEPlan(pePlan);
+      const fallback = applyTopologyCoordinates(generated, 'north_south_shops');
+      topology = 'north_south_shops';
       stations = fallback.stations;
-      hPos = fallback.hopperPos;
-      sPos = fallback.stagingPos;
+      anchors = fallback.anchors;
     }
 
+    this.anchors = anchors;
+    this.activePartitionWalls = anchors.partitionWalls;
+
+    const hPos = anchors.blockHopperPos;
+    const sPos = anchors.stagingPos;
     this.hopperPos.set(hPos.x, 0, hPos.z);
-    this.hopperDropPos.set(hPos.x, 0, hPos.z + 2.35);
-    this.masterSwitchPos.set(hPos.x + 1.85, 0, hPos.z + 1.55);
+
+    // Safe aisle-facing drop & master switch anchors clear of colliders
+    if (topology === 'u_cellular_craft') {
+      this.hopperDropPos.set(THREE.MathUtils.clamp(hPos.x + 1.2, -19.2, 14), 0, 2.5);
+      this.masterSwitchPos.set(THREE.MathUtils.clamp(hPos.x + 3.8, -16, 14), 0, 2.3);
+    } else {
+      this.hopperDropPos.set(THREE.MathUtils.clamp(hPos.x + 0.6, -19.0, 14), 0, hPos.z + 2.9);
+      this.masterSwitchPos.set(THREE.MathUtils.clamp(hPos.x + 2.8, -16.5, 14), 0, hPos.z + 2.6);
+    }
     this.stagingPos.set(sPos.x, 0, sPos.z);
 
     this.hopperDropCorona.position.set(this.hopperDropPos.x, 0.022, this.hopperDropPos.z);
@@ -136,50 +169,167 @@ export class FactoryWorld {
       metalness: 0.64,
     });
 
-    // 1) Input Raw Aluminum Block Hopper at hopperPos
+    // 0) Wet Machining Zone & Clean Assembly Zone Floor Overlays
+    const addZoneOverlay = (
+      rect: { minX: number; maxX: number; minZ: number; maxZ: number },
+      fillHex: string,
+      borderHex: string,
+    ) => {
+      const w = rect.maxX - rect.minX;
+      const d = rect.maxZ - rect.minZ;
+      const cx = (rect.minX + rect.maxX) * 0.5;
+      const cz = (rect.minZ + rect.maxZ) * 0.5;
+      const pad = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, d),
+        new THREE.MeshBasicMaterial({ color: fillHex, transparent: true, opacity: 0.16 }),
+      );
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(cx, 0.011, cz);
+      this.dynamicLineGroup.add(pad);
+
+      const border = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 0.02, d)),
+        new THREE.LineBasicMaterial({ color: borderHex }),
+      );
+      border.position.set(cx, 0.02, cz);
+      this.dynamicLineGroup.add(border);
+    };
+    addZoneOverlay(anchors.machiningZoneRect, '#1b4670', '#4ea8de');
+    addZoneOverlay(anchors.assemblyZoneRect, '#164d36', '#58c47c');
+
+    // 0b) Clean-Room Glass Partition Wall(s) with wide 3.6m walk/AGV portal gap
+    const mullionMat = new THREE.MeshStandardMaterial({
+      color: '#2e3c4f',
+      metalness: 0.72,
+      roughness: 0.35,
+    });
+    const glassWallMat = new THREE.MeshStandardMaterial({
+      color: '#88d4ff',
+      transparent: true,
+      opacity: 0.22,
+      roughness: 0.1,
+      metalness: 0.2,
+      side: THREE.DoubleSide,
+    });
+
+    for (const pw of anchors.partitionWalls) {
+      const dx = pw.x2 - pw.x1;
+      const dz = pw.z2 - pw.z1;
+      const len = Math.hypot(dx, dz);
+      const isHorizontal = Math.abs(dx) >= Math.abs(dz);
+      const portalWidth = Math.min(3.6, len * 0.28);
+      const segLen = Math.max(0.8, (len - portalWidth) * 0.5);
+
+      const addWallSeg = (cx: number, cz: number, sLen: number) => {
+        const g = new THREE.Group();
+        g.position.set(cx, 0, cz);
+        g.rotation.y = Math.atan2(dx, dz);
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.0, sLen), glassWallMat);
+        glass.position.y = 1.5;
+        g.add(glass);
+        const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, sLen), mullionMat);
+        topRail.position.y = 3.05;
+        g.add(topRail);
+        const lowCurb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, sLen), mullionMat);
+        lowCurb.position.y = 0.14;
+        g.add(lowCurb);
+        this.dynamicLineGroup.add(g);
+
+        if (isHorizontal) {
+          this.dynamicColliders.push({
+            minX: cx - sLen * 0.5,
+            maxX: cx + sLen * 0.5,
+            minZ: cz - 0.18,
+            maxZ: cz + 0.18,
+            label: 'Clean-Room Partition Wall',
+          });
+        } else {
+          this.dynamicColliders.push({
+            minX: cx - 0.18,
+            maxX: cx + 0.18,
+            minZ: cz - sLen * 0.5,
+            maxZ: cz + sLen * 0.5,
+            label: 'Clean-Room Partition Wall',
+          });
+        }
+      };
+
+      const ux = dx / Math.max(0.01, len);
+      const uz = dz / Math.max(0.01, len);
+      addWallSeg(pw.x1 + ux * segLen * 0.5, pw.z1 + uz * segLen * 0.5, segLen);
+      addWallSeg(pw.x2 - ux * segLen * 0.5, pw.z2 - uz * segLen * 0.5, segLen);
+    }
+
+    // 1) Input Raw Aluminum Block Hopper (Line A)
     const hopperGroup = new THREE.Group();
     hopperGroup.position.set(hPos.x, 0, hPos.z);
     this.dynamicLineGroup.add(hopperGroup);
 
-    const hopperBase = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.35, 2.1), darkFrameMat);
-    hopperBase.position.y = 0.675;
+    const hopperBase = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.25, 1.65), darkFrameMat);
+    hopperBase.position.y = 0.625;
     hopperBase.castShadow = true;
     hopperGroup.add(hopperBase);
 
-    const magazineFrame = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.3, 1.8), steelMat);
-    magazineFrame.position.y = 1.95;
+    const magazineFrame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.15, 1.4), steelMat);
+    magazineFrame.position.y = 1.75;
     magazineFrame.castShadow = true;
     hopperGroup.add(magazineFrame);
 
     for (let i = 0; i < 6; i++) {
       const barMat = new THREE.MeshBasicMaterial({ color: '#58c47c' });
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.11, 0.06), barMat);
-      bar.position.set(0, 0.38 + i * 0.18, 1.07);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.1, 0.06), barMat);
+      bar.position.set(0, 0.34 + i * 0.16, 0.85);
       hopperGroup.add(bar);
       this.hopperBars.push(bar);
     }
 
     this.dynamicColliders.push({
-      minX: hPos.x - 1.15,
-      maxX: hPos.x + 1.15,
-      minZ: hPos.z - 1.15,
-      maxZ: hPos.z + 1.15,
+      minX: hPos.x - 0.9,
+      maxX: hPos.x + 0.9,
+      minZ: hPos.z - 0.9,
+      maxZ: hPos.z + 0.9,
       label: 'Raw Block Hopper',
     });
 
-    // 2) Master Line Power Pedestal near Hopper
+    // 1b) Line B Raw Head Loader & High-Pressure Parts Washers (Block & Head)
+    const makeUtilityUnit = (
+      pos: { x: number; z: number },
+      size: [number, number, number],
+      colorHex: string,
+      label: string,
+    ) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(...size),
+        new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.44, metalness: 0.52 }),
+      );
+      m.position.set(pos.x, size[1] * 0.5, pos.z);
+      m.castShadow = true;
+      this.dynamicLineGroup.add(m);
+      this.dynamicColliders.push({
+        minX: pos.x - size[0] * 0.5,
+        maxX: pos.x + size[0] * 0.5,
+        minZ: pos.z - size[2] * 0.5,
+        maxZ: pos.z + size[2] * 0.5,
+        label,
+      });
+    };
+    makeUtilityUnit(anchors.headLoaderPos, [1.25, 1.35, 1.25], '#5c4b9e', 'Raw Head Loader');
+    makeUtilityUnit(anchors.blockWasherPos, [1.3, 1.75, 1.35], '#2e8fa6', 'Block Parts Washer');
+    makeUtilityUnit(anchors.headWasherPos, [1.2, 1.65, 1.25], '#7a63cc', 'Head Parts Washer');
+
+    // 2) Master Line Power Pedestal
     const masterPed = this.createControlPedestal('#58c47c');
     masterPed.group.position.copy(this.masterSwitchPos);
     this.masterSwitchLamp = masterPed.lamp;
     this.dynamicLineGroup.add(masterPed.group);
 
-    // 3) Place all 6 Custom-Constructed ME Stations (Full-Auto / Semi-Auto / Manual Craft)
-    const byId = new Map<MEStationId, MEStationDesign>();
+    // 3) Place ALL 21 PE-Distributed Custom ME Stations across the 3 separated lines
     for (const st of stations) {
-      byId.set(st.id, st);
+      const isKeyFaultStation = st.id === 'blk_cyl_hone' || st.id === 'assy_head';
       const handle = buildMEStation3D(st, aspiration, {
         includeDemoWorkpiece: false,
-        includePedestal: true,
+        includePedestal: isKeyFaultStation,
+        enableBeaconLight: isKeyFaultStation,
       });
       handle.root.position.set(st.x, 0, st.z);
       handle.root.rotation.y = st.rotationY;
@@ -188,52 +338,33 @@ export class FactoryWorld {
 
       const m = computeStationMetrics(st);
       const rotSwap = Math.abs(Math.sin(st.rotationY)) > 0.7;
-      const hw = (rotSwap ? m.depthM : m.widthM) * 0.46;
-      const hd = (rotSwap ? m.widthM : m.depthM) * 0.46;
+      const hw = (rotSwap ? m.depthM : m.widthM) * 0.44;
+      const hd = (rotSwap ? m.widthM : m.depthM) * 0.44;
       this.dynamicColliders.push({
         minX: st.x - hw,
         maxX: st.x + hw,
         minZ: st.z - hd,
         maxZ: st.z + hd,
-        label: st.id,
+        label: st.opCode,
       });
     }
 
-    // 4) Build Connecting Transfer Conveyor / AGV Flow Spine Segments
-    const st10 = byId.get('st10_block_cnc')!;
-    const st20 = byId.get('st20_head_cnc')!;
-    const st30 = byId.get('st30_short_block')!;
-    const st40 = byId.get('st40_long_block')!;
-    const st50 = byId.get('st50_dress_up')!;
-    const st60 = byId.get('st60_eol_test')!;
-
-    if (topology === 't_subline_merge') {
-      this.flowPathPoints = [
-        { x: hPos.x, z: hPos.z },
-        { x: st10.x, z: st10.z },
-        { x: st30.x, z: st30.z },
-        { x: st40.x, z: st40.z },
-        { x: st50.x, z: st50.z },
-        { x: st60.x, z: st60.z },
-        { x: sPos.x - 1.2, z: st60.z },
-      ];
-      this.sublinePathPoints = [
-        { x: st20.x, z: st20.z },
-        { x: st40.x, z: st40.z },
-      ];
-    } else {
-      this.flowPathPoints = [
-        { x: hPos.x, z: hPos.z },
-        { x: st10.x, z: st10.z },
-        { x: st20.x, z: st20.z },
-        { x: st30.x, z: st30.z },
-        { x: st40.x, z: st40.z },
-        { x: st50.x, z: st50.z },
-        { x: st60.x, z: st60.z },
-        { x: sPos.x - 1.0, z: sPos.z },
-      ];
-      this.sublinePathPoints = null;
-    }
+    // 4) Build 3 Separate 3D Conveyor Tracks (Line A, Line B, Line C) + Painted AGV Floor Guides
+    const { blockList, headList, assyList } = splitStationsByLine(stations);
+    this.blockFlowPoints = [
+      { ...anchors.blockHopperPos },
+      ...blockList.map((s) => ({ x: s.x, z: s.z })),
+      { ...anchors.blockWasherPos },
+    ];
+    this.headFlowPoints = [
+      { ...anchors.headLoaderPos },
+      ...headList.map((s) => ({ x: s.x, z: s.z })),
+      { ...anchors.headWasherPos },
+    ];
+    this.assemblyFlowPoints = [
+      ...assyList.map((s) => ({ x: s.x, z: s.z })),
+      { x: sPos.x, z: sPos.z },
+    ];
 
     const beltMat = new THREE.MeshStandardMaterial({
       map: this.textures.conveyor,
@@ -241,11 +372,15 @@ export class FactoryWorld {
       metalness: 0.1,
     });
 
-    const buildLinkTrack = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+    const buildLinkTrack = (
+      a: { x: number; z: number },
+      b: { x: number; z: number },
+      accentHex: string,
+    ) => {
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const len = Math.hypot(dx, dz);
-      if (len < 0.4) return;
+      if (len < 0.35) return;
       const midX = (a.x + b.x) * 0.5;
       const midZ = (a.z + b.z) * 0.5;
       const yaw = Math.atan2(dx, dz);
@@ -254,22 +389,53 @@ export class FactoryWorld {
       segGroup.position.set(midX, 0, midZ);
       segGroup.rotation.y = yaw;
 
-      const bed = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.72, len), darkFrameMat);
-      bed.position.y = 0.36;
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.7, len), darkFrameMat);
+      bed.position.y = 0.35;
       segGroup.add(bed);
 
-      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, len), beltMat);
-      belt.position.y = 0.76;
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(0.94, 0.06, len),
+        new THREE.MeshBasicMaterial({ color: accentHex }),
+      );
+      rail.position.y = 0.71;
+      segGroup.add(rail);
+
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, len), beltMat);
+      belt.position.y = 0.74;
       segGroup.add(belt);
 
       this.dynamicLineGroup.add(segGroup);
     };
 
-    for (let i = 0; i < this.flowPathPoints.length - 1; i++) {
-      buildLinkTrack(this.flowPathPoints[i], this.flowPathPoints[i + 1]);
+    for (let i = 0; i < this.blockFlowPoints.length - 1; i++) {
+      buildLinkTrack(this.blockFlowPoints[i], this.blockFlowPoints[i + 1], '#4ea8de');
     }
-    if (this.sublinePathPoints) {
-      buildLinkTrack(this.sublinePathPoints[0], this.sublinePathPoints[1]);
+    for (let i = 0; i < this.headFlowPoints.length - 1; i++) {
+      buildLinkTrack(this.headFlowPoints[i], this.headFlowPoints[i + 1], '#9b85f5');
+    }
+    for (let i = 0; i < this.assemblyFlowPoints.length - 1; i++) {
+      buildLinkTrack(this.assemblyFlowPoints[i], this.assemblyFlowPoints[i + 1], '#58c47c');
+    }
+
+    // Subtle floor AGV guide strips linking Parts Washers -> Clean Assembly Shop
+    const buildAgvFloorGuide = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.5) return;
+      const strip = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.18, len),
+        new THREE.MeshBasicMaterial({ color: '#f3c64f', transparent: true, opacity: 0.45 }),
+      );
+      strip.rotation.x = -Math.PI / 2;
+      strip.rotation.z = -Math.atan2(dx, dz);
+      strip.position.set((a.x + b.x) * 0.5, 0.015, (a.z + b.z) * 0.5);
+      this.dynamicLineGroup.add(strip);
+    };
+    if (assyList.length > 0) {
+      buildAgvFloorGuide(anchors.blockWasherPos, assyList[0]);
+      const headMarriage = assyList.find((s) => s.id === 'assy_head') ?? assyList[0];
+      buildAgvFloorGuide(anchors.headWasherPos, headMarriage);
     }
 
     // 5) Finished Engine Skid Staging Pad at stagingPos
@@ -278,12 +444,12 @@ export class FactoryWorld {
       roughness: 0.65,
       metalness: 0.3,
     });
-    const stagingPad = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.08, 4.2), padMat);
+    const stagingPad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 3.2), padMat);
     stagingPad.position.set(sPos.x, 0.04, sPos.z);
     stagingPad.receiveShadow = true;
     this.dynamicLineGroup.add(stagingPad);
 
-    return { topology, stations };
+    return { topology, stations, anchors };
   }
 
   private buildShellAndLighting(): void {
@@ -695,6 +861,16 @@ export class FactoryWorld {
     buildI4WorkpieceVisual(g, stage, aspiration);
   }
 
+  public createHeadWorkpieceMesh(machined: boolean): THREE.Group {
+    const g = new THREE.Group();
+    buildCylinderHeadWorkpieceVisual(g, machined);
+    return g;
+  }
+
+  public applyHeadWorkpieceVisual(g: THREE.Group, machined: boolean): void {
+    buildCylinderHeadWorkpieceVisual(g, machined);
+  }
+
   public createCargoPalletMesh(
     kind: PalletKind,
     aspiration: AspirationMode,
@@ -708,12 +884,8 @@ export class FactoryWorld {
     beltSpeed: number;
     hopperCount: number;
     linePowered: boolean;
-    cncWorking: boolean;
-    cncOverheated: boolean;
-    assemblyFaulted: boolean;
-    assemblyWorking: boolean;
-    dressupWorking: boolean;
-    eolWorking: boolean;
+    workingStationIds: Set<string>;
+    faultedStationIds: Set<string>;
     waypoint: WaypointInfo | null;
     pallets: CargoPallet[];
   }): void {
@@ -734,19 +906,11 @@ export class FactoryWorld {
       );
     });
 
-    // Animate all 6 Placed ME Stations (Automated / Semi-Auto / Manual Craft Operators!)
-    const activeMap: Record<MEStationId, { work: boolean; fault: boolean }> = {
-      st10_block_cnc: { work: params.cncWorking && params.linePowered, fault: params.cncOverheated },
-      st20_head_cnc: { work: params.linePowered && params.beltSpeed > 0, fault: false },
-      st30_short_block: { work: params.assemblyWorking && params.linePowered, fault: params.assemblyFaulted },
-      st40_long_block: { work: params.assemblyWorking && params.linePowered, fault: params.assemblyFaulted },
-      st50_dress_up: { work: params.dressupWorking || (params.linePowered && params.beltSpeed > 0), fault: false },
-      st60_eol_test: { work: params.eolWorking, fault: false },
-    };
-
+    // Animate ALL placed stations across the 3 separated lines individually!
     for (const [id, handle] of this.stationHandles.entries()) {
-      const stState = activeMap[id];
-      animateMEStation3D(handle, params.dt, params.time, stState.work, stState.fault);
+      const faulted = params.faultedStationIds.has(id);
+      const working = params.linePowered && !faulted && params.workingStationIds.has(id);
+      animateMEStation3D(handle, params.dt, params.time, working, faulted);
     }
 
     // Waypoint Corona Pulse

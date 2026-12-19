@@ -9,6 +9,7 @@ import {
   evaluateLayout,
   GeneratedTopologyCandidate,
   generateOptimalFactoryLayouts,
+  splitStationsByLine,
 } from './meLayoutEngine';
 import {
   animateMEStation3D,
@@ -18,20 +19,25 @@ import {
 import {
   ApprovedMELayoutPlan,
   AutomationGrade,
+  buildMEStationsFromPEPlan,
   computeStationMetrics,
-  createDefaultMEStations,
   FeedingMethod,
   FixtureJigType,
+  getStationCompactCode,
   LayoutTopologyId,
+  LineAnchorSet,
   loadApprovedMELayout,
+  ME_LAYOUT_SCHEMA_VERSION,
   ME_LAYOUT_STORAGE_KEY,
-  ME_STATION_CATALOG,
+  ME_LINE_LABELS,
+  MELineId,
   MEStationDesign,
   MEStationId,
   OptimizationGoal,
   PokaYokeType,
   SafetyErgonomicsType,
   TOPOLOGY_LABELS,
+  TOPOLOGY_SHORT_TAGS,
 } from './meTypes';
 
 type ViewportMode = 'station' | 'layout';
@@ -63,23 +69,23 @@ scene.environmentIntensity = 0.7;
 roomEnv.dispose();
 pmrem.dispose();
 
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 160);
-camera.position.set(4.8, 3.8, 5.2);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 180);
+camera.position.set(4.2, 3.3, 4.5);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
-controls.minDistance = 2.5;
-controls.maxDistance = 48;
+controls.minDistance = 2.2;
+controls.maxDistance = 54;
 controls.maxPolarAngle = Math.PI * 0.49;
-controls.target.set(0, 1.2, 0);
+controls.target.set(0, 1.15, 0);
 controls.update();
 
-const hemi = new THREE.HemisphereLight('#a8c8e8', '#151b24', 0.78);
+const hemi = new THREE.HemisphereLight('#a8c8e8', '#151b24', 0.8);
 scene.add(hemi);
 
 const dirLight = new THREE.DirectionalLight('#fff2df', 2.1);
-dirLight.position.set(12, 22, 12);
+dirLight.position.set(12, 24, 12);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.set(2048, 2048);
 dirLight.shadow.camera.left = -25;
@@ -100,35 +106,59 @@ window.addEventListener('resize', resizeViewport);
 new ResizeObserver(resizeViewport).observe(viewportEl);
 resizeViewport();
 
-// 2. Load Upstream R&D Spec & Advanced PE Plan
+// 2. Load Upstream R&D Spec & Advanced PE Plan (Every OP mirrored!)
 const engineSpec = loadActiveEngineSpec();
-const pePlan = loadApprovedPEPlan();
-const upstreamText = `${engineSpec.engineCode} · ${pePlan ? pePlan.planCode : 'PE-STD-11OP'}`;
-document.getElementById('me-upstream-label')!.textContent = upstreamText;
+let pePlan = loadApprovedPEPlan();
+const refreshUpstreamHeader = () => {
+  document.getElementById('me-upstream-label')!.textContent =
+    `${engineSpec.engineCode} · ${pePlan ? pePlan.planCode : 'PE-STD-20OP'}`;
+};
+refreshUpstreamHeader();
 
-// 3. Shop-Floor ME State
+// 3. Shop-Floor ME State (Schema v2: 3 separated lines mirroring ALL PE ops)
 const savedME = loadApprovedMELayout();
-let stations: MEStationDesign[] = savedME?.stations?.length
-  ? savedME.stations.map((s) => ({ ...s }))
-  : createDefaultMEStations();
-let activeTopology: LayoutTopologyId = savedME?.topology ?? 't_subline_merge';
-let hopperPos = savedME?.hopperPos ?? { x: -12.2, z: -2.3 };
-let stagingPos = savedME?.stagingPos ?? { x: 15.3, z: -0.8 };
+let stations: MEStationDesign[] = buildMEStationsFromPEPlan(pePlan, savedME?.stations);
+let activeTopology: LayoutTopologyId = savedME?.topology ?? 'north_south_shops';
+let anchors: LineAnchorSet;
 
-if (!savedME) {
+// Always synchronize positions if no v2 saved layout OR PE station count changed
+const countsMatchSaved =
+  savedME && savedME.stations.length === stations.length && savedME.anchors;
+if (countsMatchSaved) {
+  anchors = savedME.anchors;
+  // Re-ensure coordinates exist from saved plan
+  const savedCoordMap = new Map(savedME.stations.map((s) => [s.id, s]));
+  let allMapped = true;
+  for (const st of stations) {
+    const prev = savedCoordMap.get(st.id);
+    if (prev) {
+      st.x = prev.x;
+      st.z = prev.z;
+      st.rotationY = prev.rotationY;
+    } else {
+      allMapped = false;
+    }
+  }
+  if (!allMapped) {
+    const init = applyTopologyCoordinates(stations, activeTopology);
+    stations = init.stations;
+    anchors = init.anchors;
+  }
+} else {
   const init = applyTopologyCoordinates(stations, activeTopology);
   stations = init.stations;
-  hopperPos = init.hopperPos;
-  stagingPos = init.stagingPos;
+  anchors = init.anchors;
 }
 
-let selectedStationId: MEStationId = 'st10_block_cnc';
+let activeLineFilter: MELineId = 'block_machining';
+let selectedStationId: MEStationId =
+  stations.find((s) => s.lineId === 'block_machining')?.id ?? stations[0].id;
 let vpMode: ViewportMode = 'station';
 let activeTab: METabId = 'equip';
 let optGoal: OptimizationGoal = 'balanced_slp';
 let rankedCandidates: GeneratedTopologyCandidate[] = [];
 
-// 4. Dual 3D Scene Roots: Station Studio Root vs Full Plant 44x34m Layout Twin Root
+// 4. Dual 3D Scene Roots: Station Studio vs Full Plant 44x34m Separated 3-Line Layout
 const stationStudioRoot = new THREE.Group();
 const plantLayoutRoot = new THREE.Group();
 const plantDynamicGroup = new THREE.Group();
@@ -138,9 +168,8 @@ scene.add(stationStudioRoot);
 scene.add(plantLayoutRoot);
 plantLayoutRoot.visible = false;
 
-// Build Station Turntable Studio Pedestal
 const studioFloor = new THREE.Mesh(
-  new THREE.CylinderGeometry(3.8, 4.0, 0.1, 48),
+  new THREE.CylinderGeometry(3.2, 3.4, 0.1, 48),
   new THREE.MeshStandardMaterial({ color: '#131a23', roughness: 0.78, metalness: 0.2 }),
 );
 studioFloor.position.y = -0.05;
@@ -148,7 +177,7 @@ studioFloor.receiveShadow = true;
 stationStudioRoot.add(studioFloor);
 
 const studioRing = new THREE.Mesh(
-  new THREE.RingGeometry(3.55, 3.63, 64),
+  new THREE.RingGeometry(2.95, 3.03, 64),
   new THREE.MeshBasicMaterial({ color: '#2f4054', side: THREE.DoubleSide }),
 );
 studioRing.rotation.x = -Math.PI / 2;
@@ -157,20 +186,18 @@ stationStudioRoot.add(studioRing);
 
 let soloHandle: MEStation3DHandle | null = null;
 let layoutHandles: MEStation3DHandle[] = [];
-let flowParticles: Array<{ curve: THREE.Curve<THREE.Vector3>; u: number; mesh: THREE.Mesh }> = [];
+let flowParticles: Array<{ curve: THREE.Curve<THREE.Vector3>; u: number; mesh: THREE.Mesh; speed: number }> = [];
 let selectionRingMesh!: THREE.Mesh;
 
-// Build Architectural Shell of PLANT 04 (44m x 34m) inside plantLayoutRoot
 function buildPlantArchitecturalTwin(): void {
   const slab = new THREE.Mesh(
     new THREE.PlaneGeometry(44, 34),
-    new THREE.MeshStandardMaterial({ color: '#181f28', roughness: 0.85, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({ color: '#161d26', roughness: 0.86, metalness: 0.1 }),
   );
   slab.rotation.x = -Math.PI / 2;
   slab.receiveShadow = true;
   plantLayoutRoot.add(slab);
 
-  // Subtle Perimeter Curb Walls (low height so 3D bird's-eye view is unobstructed!)
   const wallMat = new THREE.MeshStandardMaterial({
     color: '#26313f',
     roughness: 0.6,
@@ -186,26 +213,26 @@ function buildPlantArchitecturalTwin(): void {
   eWall.position.set(22, 0.9, 0);
   plantLayoutRoot.add(nWall, sWall, wWall, eWall);
 
-  // Mezzanine Control Room Keep-Out Footprint (North)
+  // Mezzanine Control Room Keep-Out Footprint
   const mezz = new THREE.Mesh(
     new THREE.BoxGeometry(11.4, 2.5, 5.8),
     new THREE.MeshStandardMaterial({
       color: '#223347',
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.4,
       roughness: 0.3,
     }),
   );
   mezz.position.set(1.0, 1.25, -13.2);
   plantLayoutRoot.add(mezz);
 
-  // West Raw Block Inbound Dock Zone
+  // West Raw Block Inbound Dock
   const rawDockPad = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.8, 8.5),
-    new THREE.MeshBasicMaterial({ color: '#1b3b2b', transparent: true, opacity: 0.55 }),
+    new THREE.PlaneGeometry(7.2, 9.2),
+    new THREE.MeshBasicMaterial({ color: '#1b3b2b', transparent: true, opacity: 0.5 }),
   );
   rawDockPad.rotation.x = -Math.PI / 2;
-  rawDockPad.position.set(-17.0, 0.015, 10.2);
+  rawDockPad.position.set(-17.4, 0.015, 11.2);
   plantLayoutRoot.add(rawDockPad);
 
   // East Outbound Shipping Trailer Bay
@@ -216,45 +243,124 @@ function buildPlantArchitecturalTwin(): void {
   trailer.position.set(18.8, 0.9, 9.5);
   plantLayoutRoot.add(trailer);
 
-  // Forklift Main Logistics Highway (z = 3.5 .. 7.6)
+  // Forklift Main Logistics Highway (z = 3.4 .. 7.8)
   const highway = new THREE.Mesh(
-    new THREE.PlaneGeometry(34, 4.1),
-    new THREE.MeshBasicMaterial({ color: '#3b3119', transparent: true, opacity: 0.42 }),
+    new THREE.PlaneGeometry(34, 4.4),
+    new THREE.MeshBasicMaterial({ color: '#3b3119', transparent: true, opacity: 0.38 }),
   );
   highway.rotation.x = -Math.PI / 2;
-  highway.position.set(0, 0.012, 5.55);
+  highway.position.set(0, 0.012, 5.6);
   plantLayoutRoot.add(highway);
 
   const lineMat = new THREE.MeshBasicMaterial({ color: '#d99b32' });
-  for (const lz of [3.5, 7.6]) {
+  for (const lz of [3.4, 7.8]) {
     const border = new THREE.Mesh(new THREE.PlaneGeometry(34, 0.12), lineMat);
     border.rotation.x = -Math.PI / 2;
     border.position.set(0, 0.018, lz);
     plantLayoutRoot.add(border);
   }
 
-  // Active Station Selection Highlight Ring
   selectionRingMesh = new THREE.Mesh(
-    new THREE.RingGeometry(1.9, 2.15, 36),
+    new THREE.RingGeometry(1.3, 1.55, 32),
     new THREE.MeshBasicMaterial({ color: '#f3c64f', side: THREE.DoubleSide }),
   );
   selectionRingMesh.rotation.x = -Math.PI / 2;
-  selectionRingMesh.position.y = 0.05;
+  selectionRingMesh.position.y = 0.07;
   plantLayoutRoot.add(selectionRingMesh);
 }
 buildPlantArchitecturalTwin();
+
+function makeShopZoneLabel(text: string, borderHex: string): THREE.Sprite {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 80;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(10, 15, 22, 0.85)';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = borderHex;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, c.width - 4, c.height - 4);
+  ctx.fillStyle = '#f4f6f8';
+  ctx.font = 'bold 28px Noto Sans KR, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, c.width * 0.5, c.height * 0.52);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sp.scale.set(9.2, 1.45, 1);
+  return sp;
+}
+
+function addZoneRectOverlay(
+  parent: THREE.Group,
+  rect: { minX: number; maxX: number; minZ: number; maxZ: number },
+  colorHex: string,
+  borderHex: string,
+  label: string,
+): void {
+  const w = rect.maxX - rect.minX;
+  const d = rect.maxZ - rect.minZ;
+  const cx = (rect.minX + rect.maxX) * 0.5;
+  const cz = (rect.minZ + rect.maxZ) * 0.5;
+
+  const pad = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, d),
+    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.24 }),
+  );
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.set(cx, 0.016, cz);
+  parent.add(pad);
+
+  const edges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 0.02, d)),
+    new THREE.LineBasicMaterial({ color: borderHex }),
+  );
+  edges.position.set(cx, 0.03, cz);
+  parent.add(edges);
+
+  const lbl = makeShopZoneLabel(label, borderHex);
+  lbl.position.set(cx, 4.1, cz);
+  parent.add(lbl);
+}
 
 function rebuildSoloStation3D(): void {
   if (soloHandle) {
     stationStudioRoot.remove(soloHandle.root);
     soloHandle = null;
   }
-  const design = stations.find((s) => s.id === selectedStationId)!;
+  const design = stations.find((s) => s.id === selectedStationId) ?? stations[0];
   soloHandle = buildMEStation3D(design, engineSpec.aspiration, {
     includeDemoWorkpiece: true,
     includePedestal: true,
+    enableBeaconLight: true,
   });
   stationStudioRoot.add(soloHandle.root);
+}
+
+function addFlowLink(
+  pA: { x: number; z: number },
+  pB: { x: number; z: number },
+  colorHex: string,
+  radius: number,
+  speed: number,
+): void {
+  const vA = new THREE.Vector3(pA.x, 0.36, pA.z);
+  const vB = new THREE.Vector3(pB.x, 0.36, pB.z);
+  const curve = new THREE.LineCurve3(vA, vB);
+  const tube = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 6, radius, 6, false),
+    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.7 }),
+  );
+  plantDynamicGroup.add(tube);
+
+  const orb = new THREE.Mesh(
+    new THREE.SphereGeometry(radius * 2.1, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+  );
+  plantDynamicGroup.add(orb);
+  flowParticles.push({ curve, u: Math.random(), mesh: orb, speed });
 }
 
 function rebuildFullPlantLayout3D(): void {
@@ -264,30 +370,92 @@ function rebuildFullPlantLayout3D(): void {
   layoutHandles = [];
   flowParticles = [];
 
-  // 1) Input Raw Block Hopper
-  const hopper = new THREE.Mesh(
-    new THREE.BoxGeometry(2.0, 1.8, 2.0),
-    new THREE.MeshStandardMaterial({ color: '#2b4c3b', roughness: 0.5, metalness: 0.5 }),
+  // 1) Wet Machining Zone & Clean Assembly Zone Floor Overlays
+  addZoneRectOverlay(
+    plantDynamicGroup,
+    anchors.machiningZoneRect,
+    '#1b4670',
+    '#4ea8de',
+    '습식 가공동 (가공A 블록 · 가공B 헤드)',
   );
-  hopper.position.set(hopperPos.x, 0.9, hopperPos.z);
-  hopper.castShadow = true;
-  plantDynamicGroup.add(hopper);
-
-  // 2) Finished Engine Staging Pad
-  const staging = new THREE.Mesh(
-    new THREE.BoxGeometry(3.2, 0.12, 3.2),
-    new THREE.MeshStandardMaterial({ color: '#4d3a1a', roughness: 0.6 }),
+  addZoneRectOverlay(
+    plantDynamicGroup,
+    anchors.assemblyZoneRect,
+    '#164d36',
+    '#58c47c',
+    '청정 조립동 (조립C I4 엔진 · EOL)',
   );
-  staging.position.set(stagingPos.x, 0.06, stagingPos.z);
-  plantDynamicGroup.add(staging);
 
-  // 3) All 6 Custom-Built Equipment / Manual Stations at their Layout Coordinates
-  const byId = new Map<MEStationId, MEStationDesign>();
+  // 2) Clean-Room Glass Partition Wall(s) separating Wet Machining vs Clean Assembly
+  const mullionMat = new THREE.MeshStandardMaterial({
+    color: '#2e3c4f',
+    metalness: 0.7,
+    roughness: 0.35,
+  });
+  const glassWallMat = new THREE.MeshStandardMaterial({
+    color: '#88d4ff',
+    transparent: true,
+    opacity: 0.24,
+    roughness: 0.1,
+    metalness: 0.2,
+    side: THREE.DoubleSide,
+  });
+  for (const pw of anchors.partitionWalls) {
+    const dx = pw.x2 - pw.x1;
+    const dz = pw.z2 - pw.z1;
+    const len = Math.hypot(dx, dz);
+    const midX = (pw.x1 + pw.x2) * 0.5;
+    const midZ = (pw.z1 + pw.z2) * 0.5;
+    const yaw = Math.atan2(dx, dz);
+
+    const wallGrp = new THREE.Group();
+    wallGrp.position.set(midX, 0, midZ);
+    wallGrp.rotation.y = yaw;
+
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.0, len), glassWallMat);
+    glass.position.y = 1.5;
+    wallGrp.add(glass);
+
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, len), mullionMat);
+    topRail.position.y = 3.05;
+    wallGrp.add(topRail);
+
+    const postCount = Math.max(2, Math.floor(len / 3.5) + 1);
+    for (let i = 0; i < postCount; i++) {
+      const t = i / (postCount - 1) - 0.5;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.1, 0.22), mullionMat);
+      post.position.set(0, 1.55, t * len);
+      wallGrp.add(post);
+    }
+    plantDynamicGroup.add(wallGrp);
+  }
+
+  // 3) Dedicated Line Anchors: Block Hopper, Head Loader, Parts Washers, Staging Pad
+  const makeAnchorBox = (
+    pos: { x: number; z: number },
+    size: [number, number, number],
+    hex: string,
+  ) => {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(...size),
+      new THREE.MeshStandardMaterial({ color: hex, roughness: 0.45, metalness: 0.52 }),
+    );
+    mesh.position.set(pos.x, size[1] * 0.5, pos.z);
+    mesh.castShadow = true;
+    plantDynamicGroup.add(mesh);
+  };
+  makeAnchorBox(anchors.blockHopperPos, [1.5, 1.5, 1.5], '#2f6a96');
+  makeAnchorBox(anchors.blockWasherPos, [1.35, 1.75, 1.45], '#39a3b8');
+  makeAnchorBox(anchors.headLoaderPos, [1.3, 1.35, 1.3], '#5c4b9e');
+  makeAnchorBox(anchors.headWasherPos, [1.25, 1.65, 1.35], '#7a63cc');
+  makeAnchorBox(anchors.stagingPos, [2.6, 0.14, 2.6], '#7a5a1e');
+
+  // 4) ALL 21 PE-Distributed Custom ME Stations (no per-station PointLights for 60fps!)
   for (const s of stations) {
-    byId.set(s.id, s);
     const h = buildMEStation3D(s, engineSpec.aspiration, {
       includeDemoWorkpiece: true,
-      includePedestal: true,
+      includePedestal: false,
+      enableBeaconLight: false,
     });
     h.root.position.set(s.x, 0, s.z);
     h.root.rotation.y = s.rotationY;
@@ -296,51 +464,37 @@ function rebuildFullPlantLayout3D(): void {
     layoutHandles.push(h);
   }
 
-  // 4) Build Material Flow Links & Animated Flow Pulses between Stations!
-  const st10 = byId.get('st10_block_cnc')!;
-  const st20 = byId.get('st20_head_cnc')!;
-  const st30 = byId.get('st30_short_block')!;
-  const st40 = byId.get('st40_long_block')!;
-  const st50 = byId.get('st50_dress_up')!;
-  const st60 = byId.get('st60_eol_test')!;
+  // 5) 3 Separate Color-Coded Conveyor Flows + Dashed/Thin Amber Inter-Shop AGV Transfer Links
+  const { blockList, headList, assyList } = splitStationsByLine(stations);
 
-  const links: Array<[{ x: number; z: number }, { x: number; z: number }, string]> =
-    activeTopology === 't_subline_merge'
-      ? [
-          [hopperPos, st10, '#58c47c'],
-          [st10, st30, '#59a9d4'],
-          [st30, st40, '#59a9d4'],
-          [st20, st40, '#f3c64f'], // Head Sub-Line merging into OP-40 Marriage!
-          [st40, st50, '#59a9d4'],
-          [st50, st60, '#59a9d4'],
-          [st60, stagingPos, '#e5a93c'],
-        ]
-      : [
-          [hopperPos, st10, '#58c47c'],
-          [st10, st20, '#59a9d4'],
-          [st20, st30, '#59a9d4'],
-          [st30, st40, '#59a9d4'],
-          [st40, st50, '#59a9d4'],
-          [st50, st60, '#59a9d4'],
-          [st60, stagingPos, '#e5a93c'],
-        ];
+  if (blockList.length > 0) {
+    addFlowLink(anchors.blockHopperPos, blockList[0], '#4ea8de', 0.065, 0.55);
+    for (let i = 0; i < blockList.length - 1; i++) {
+      addFlowLink(blockList[i], blockList[i + 1], '#4ea8de', 0.065, 0.55);
+    }
+    addFlowLink(blockList[blockList.length - 1], anchors.blockWasherPos, '#4ea8de', 0.065, 0.55);
+  }
 
-  for (const [pA, pB, colorHex] of links) {
-    const vA = new THREE.Vector3(pA.x, 0.42, pA.z);
-    const vB = new THREE.Vector3(pB.x, 0.42, pB.z);
-    const curve = new THREE.LineCurve3(vA, vB);
-    const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 8, 0.08, 8, false),
-      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.65 }),
-    );
-    plantDynamicGroup.add(tube);
+  if (headList.length > 0) {
+    addFlowLink(anchors.headLoaderPos, headList[0], '#9b85f5', 0.06, 0.55);
+    for (let i = 0; i < headList.length - 1; i++) {
+      addFlowLink(headList[i], headList[i + 1], '#9b85f5', 0.06, 0.55);
+    }
+    addFlowLink(headList[headList.length - 1], anchors.headWasherPos, '#9b85f5', 0.06, 0.55);
+  }
 
-    const orb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 10, 10),
-      new THREE.MeshBasicMaterial({ color: '#ffffff' }),
-    );
-    plantDynamicGroup.add(orb);
-    flowParticles.push({ curve, u: Math.random(), mesh: orb });
+  // AGV inter-shop transfer routes from Washers -> Clean Assembly Shop
+  if (assyList.length > 0) {
+    addFlowLink(anchors.blockWasherPos, assyList[0], '#f3c64f', 0.04, 0.25);
+    const headMarriage = assyList.find((s) => s.id === 'assy_head') ?? assyList[0];
+    addFlowLink(anchors.headWasherPos, headMarriage, '#f3c64f', 0.04, 0.25);
+  }
+
+  if (assyList.length > 0) {
+    for (let i = 0; i < assyList.length - 1; i++) {
+      addFlowLink(assyList[i], assyList[i + 1], '#58c47c', 0.065, 0.5);
+    }
+    addFlowLink(assyList[assyList.length - 1], anchors.stagingPos, '#e5a93c', 0.065, 0.5);
   }
 
   syncSelectionRing();
@@ -349,7 +503,7 @@ function rebuildFullPlantLayout3D(): void {
 function syncSelectionRing(): void {
   const sel = stations.find((s) => s.id === selectedStationId);
   if (sel && selectionRingMesh) {
-    selectionRingMesh.position.set(sel.x, 0.05, sel.z);
+    selectionRingMesh.position.set(sel.x, 0.07, sel.z);
   }
 }
 
@@ -364,20 +518,20 @@ controls.addEventListener('start', () => {
 function applyCameraPreset(preset: string): void {
   if (vpMode === 'station') {
     const map: Record<string, { p: [number, number, number]; l: [number, number, number] }> = {
-      iso: { p: [4.5, 3.5, 4.9], l: [0, 1.2, 0] },
-      top: { p: [0.05, 7.6, 0.4], l: [0, 0.9, 0] },
-      front: { p: [0, 1.85, 5.2], l: [0, 1.25, 0] },
-      east: { p: [5.4, 2.2, 0], l: [0, 1.2, 0] },
+      iso: { p: [3.8, 2.9, 4.1], l: [0, 1.15, 0] },
+      top: { p: [0.05, 6.4, 0.3], l: [0, 0.85, 0] },
+      front: { p: [0, 1.65, 4.4], l: [0, 1.15, 0] },
+      east: { p: [4.6, 2.0, 0], l: [0, 1.15, 0] },
     };
     const c = map[preset] ?? map.iso;
     camGoalPos = new THREE.Vector3(...c.p);
     camGoalLook = new THREE.Vector3(...c.l);
   } else {
     const map: Record<string, { p: [number, number, number]; l: [number, number, number] }> = {
-      iso: { p: [0, 24, 23], l: [0, 0, -1.5] },
-      top: { p: [0, 36, 0.5], l: [0, 0, -0.5] },
-      front: { p: [-2, 8.5, 16.5], l: [0, 1.0, -2.5] },
-      east: { p: [22, 14, 12], l: [3, 0.8, -1.5] },
+      iso: { p: [0, 26, 28], l: [0, 0, 1.5] },
+      top: { p: [0, 42, 0.5], l: [0, 0, 0] },
+      front: { p: [0, 9.5, 22], l: [0, 1.0, 1.5] },
+      east: { p: [25, 16, 14], l: [0, 0.8, 1.0] },
     };
     const c = map[preset] ?? map.iso;
     camGoalPos = new THREE.Vector3(...c.p);
@@ -399,7 +553,7 @@ function setViewportMode(mode: ViewportMode): void {
 
 // 5. Render UI Panels, SLP Rankings & 2D Blueprint Canvas
 const badgeEl = document.getElementById('me-approval-badge')!;
-if (savedME) {
+if (savedME && savedME.stations.length === stations.length) {
   badgeEl.textContent = `현장 배치됨 (${savedME.layoutCode})`;
   badgeEl.className = 'me-badge me-badge--approved';
 }
@@ -423,58 +577,73 @@ function showToast(msg: string | null, ok = false): void {
 }
 
 function updateViewportOverlay(): void {
-  const design = stations.find((s) => s.id === selectedStationId)!;
-  const cat = ME_STATION_CATALOG.find((c) => c.id === selectedStationId)!;
+  const design = stations.find((s) => s.id === selectedStationId) ?? stations[0];
   const m = computeStationMetrics(design);
-  const layoutEval = evaluateLayout(stations, activeTopology, hopperPos, stagingPos, optGoal);
+  const layoutEval = evaluateLayout(stations, activeTopology, anchors, optGoal);
 
   const kickerEl = document.getElementById('vp-callout-kicker')!;
   const titleEl = document.getElementById('vp-callout-title')!;
   const subEl = document.getElementById('vp-callout-sub')!;
 
   if (vpMode === 'station') {
-    const gradeTag =
-      design.grade === 'full_auto'
-        ? 'FULL-AUTO EQUIPMENT'
-        : design.grade === 'semi_auto'
-          ? 'SEMI-AUTO ASSIST WORKSTATION'
-          : 'MANUAL CRAFT WORKSTATION (수작업)';
-    kickerEl.textContent = `${cat.opCode} // ${gradeTag}`;
+    const lineTag = ME_LINE_LABELS[design.lineId];
+    kickerEl.textContent = `${design.opCode} (${design.sourcePeCode}) // ${lineTag}`;
     titleEl.textContent = m.equipmentTitle;
-    subEl.textContent = `면적 ${m.widthM}×${m.depthM}m · CT ${m.cycleTimeSec}초 · 투자비 $${m.capexKUsd}k · 작업자 ${m.operators}명`;
+    subEl.textContent = `${design.name} · 면적 ${m.widthM}×${m.depthM}m · CT ${m.cycleTimeSec}s · $${m.capexKUsd}k`;
   } else {
-    kickerEl.textContent = `PLANT 04 DIGITAL TWIN // SLP SCORE ${layoutEval.totalScore}점`;
+    const { blockList, headList, assyList } = splitStationsByLine(stations);
+    kickerEl.textContent = `3-LINE SEPARATED PLANT // SLP ${layoutEval.totalScore}점 (총 ${stations.length}공정)`;
     titleEl.textContent = layoutEval.topologyNameKo;
-    subEl.textContent = `반송거리 ${layoutEval.materialFlowMeters}m · 작업자동선 ${layoutEval.operatorWalkMeters}m · 상주 ${layoutEval.totalOperators}명 · ${layoutEval.estimatedJph} JPH`;
+    subEl.textContent = `블록 ${blockList.length} · 헤드 ${headList.length} · 조립+EOL ${assyList.length} · 반송 ${layoutEval.materialFlowMeters}m · ${layoutEval.estimatedJph} JPH`;
   }
 
   if (layoutEval.clearanceConflicts.length > 0 && vpMode === 'layout') {
     showToast(layoutEval.clearanceConflicts[0], false);
   } else if (vpMode === 'layout') {
-    showToast('안전 이격거리 · 지게차 물류 통로 간섭 0건 (배치 적합)', true);
+    showToast(
+      `습식 가공동 ↔ 청정 조립동 완전 분리 · 안전 간섭 0건 (${stations.length}공정)`,
+      true,
+    );
   } else {
     showToast(null);
   }
 }
 
 function renderEquipmentTab(): void {
+  const { blockList, headList, assyList } = splitStationsByLine(stations);
+  document.getElementById('pe-sync-summary')!.textContent =
+    `선행생기 연동: 블록 ${blockList.length} · 헤드 ${headList.length} · 조립+EOL ${assyList.length} (총 ${stations.length})`;
+  document.getElementById('cnt-line-block')!.textContent = `(${blockList.length})`;
+  document.getElementById('cnt-line-head')!.textContent = `(${headList.length})`;
+  document.getElementById('cnt-line-assy')!.textContent = `(${assyList.length})`;
+
+  document.querySelectorAll<HTMLButtonElement>('#line-filter-bar .line-pill').forEach((b) => {
+    b.classList.toggle('active', b.dataset.line === activeLineFilter);
+  });
+
+  const filtered =
+    activeLineFilter === 'block_machining'
+      ? blockList
+      : activeLineFilter === 'head_machining'
+        ? headList
+        : assyList;
+
   const gridEl = document.getElementById('station-selector-grid')!;
   gridEl.innerHTML = '';
 
-  for (const cat of ME_STATION_CATALOG) {
-    const st = stations.find((s) => s.id === cat.id)!;
+  for (const st of filtered) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `st-chip ${st.id === selectedStationId ? 'active' : ''}`;
     btn.innerHTML = `
       <div class="st-chip__top">
-        <span>${cat.opCode}</span>
+        <span>${st.opCode} · ${st.sourcePeCode}</span>
         <span class="st-chip__badge" data-g="${st.grade}">${gradeNamesKo[st.grade]}</span>
       </div>
-      <div class="st-chip__name">${cat.shortName.replace(/^OP-\d+\s/, '')}</div>
+      <div class="st-chip__name">${st.shortName}</div>
     `;
     btn.addEventListener('click', () => {
-      selectedStationId = cat.id;
+      selectedStationId = st.id;
       rebuildSoloStation3D();
       syncSelectionRing();
       renderAllUI();
@@ -482,12 +651,11 @@ function renderEquipmentTab(): void {
     gridEl.appendChild(btn);
   }
 
-  const design = stations.find((s) => s.id === selectedStationId)!;
-  const cat = ME_STATION_CATALOG.find((c) => c.id === selectedStationId)!;
+  const design = stations.find((s) => s.id === selectedStationId) ?? stations[0];
   const m = computeStationMetrics(design);
 
-  document.getElementById('equip-station-ct')!.textContent = `CT ${m.cycleTimeSec}s`;
-  document.getElementById('pe-source-desc')!.textContent = cat.peSourceSummary;
+  document.getElementById('equip-station-ct')!.textContent = `${design.opCode} · CT ${m.cycleTimeSec}s`;
+  document.getElementById('pe-source-desc')!.textContent = `${design.name} — ${design.peSourceSummary}`;
 
   document.querySelectorAll<HTMLButtonElement>('#grade-selector .seg-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.grade === design.grade);
@@ -506,7 +674,7 @@ function renderEquipmentTab(): void {
 
 function renderLayoutTab(): void {
   rankedCandidates = generateOptimalFactoryLayouts(stations, optGoal);
-  const currentEval = evaluateLayout(stations, activeTopology, hopperPos, stagingPos, optGoal);
+  const currentEval = evaluateLayout(stations, activeTopology, anchors, optGoal);
 
   document.getElementById('active-slp-score')!.textContent = `SLP ${currentEval.totalScore}점`;
 
@@ -521,15 +689,14 @@ function renderLayoutTab(): void {
     btn.innerHTML = `
       <div class="topo-card__left">
         <div class="topo-card__title">${cand.score.topologyNameKo}</div>
-        <div class="topo-card__sub">${rankTag} · 반송 ${cand.score.materialFlowMeters}m · 작업자동선 ${cand.score.operatorWalkMeters}m</div>
+        <div class="topo-card__sub">${rankTag} · 반송 ${cand.score.materialFlowMeters}m · 작업자동선 ${cand.score.operatorWalkMeters}m · 간섭 ${cand.score.clearanceConflicts.length}건</div>
       </div>
       <div class="topo-card__score">${cand.score.totalScore}점</div>
     `;
     btn.addEventListener('click', () => {
       activeTopology = cand.topology;
       stations = cand.stations.map((s) => ({ ...s }));
-      hopperPos = { ...cand.hopperPos };
-      stagingPos = { ...cand.stagingPos };
+      anchors = structuredClone(cand.anchors);
       rebuildFullPlantLayout3D();
       if (vpMode !== 'layout') setViewportMode('layout');
       renderAllUI();
@@ -539,36 +706,40 @@ function renderLayoutTab(): void {
 
   document.getElementById('topo-reason-box')!.textContent = currentEval.recommendationReasonKo;
 
-  const sel = stations.find((s) => s.id === selectedStationId)!;
-  const cat = ME_STATION_CATALOG.find((c) => c.id === selectedStationId)!;
-  document.getElementById('nudge-target-label')!.textContent = cat.opCode;
+  const sel = stations.find((s) => s.id === selectedStationId) ?? stations[0];
+  document.getElementById('nudge-target-label')!.textContent = sel.opCode;
   const deg = Math.round((sel.rotationY * 180) / Math.PI);
   const conflictTxt =
     currentEval.clearanceConflicts.length === 0
-      ? '안전 간섭 없음 (PASS)'
+      ? '안전·구역 간섭 없음 (PASS)'
       : currentEval.clearanceConflicts[0];
   document.getElementById('station-coord-readout')!.textContent =
     `좌표 X: ${sel.x.toFixed(1)}m, Z: ${sel.z.toFixed(1)}m · 회전 ${deg}° · ${conflictTxt}`;
 }
 
 function renderDeployTab(): void {
-  const ev = evaluateLayout(stations, activeTopology, hopperPos, stagingPos, optGoal);
+  const ev = evaluateLayout(stations, activeTopology, anchors, optGoal);
+  const { blockList, headList, assyList } = splitStationsByLine(stations);
 
-  const shortTags: Record<LayoutTopologyId, string> = {
-    t_subline_merge: 'T-MERGE',
-    u_cellular: 'U-CELLULAR',
-    spine_straight: 'STRAIGHT-SPINE',
-    l_segmented: 'L-SEGMENTED',
-  };
-  document.getElementById('bp-topo-tag')!.textContent = shortTags[activeTopology];
-
+  document.getElementById('bp-topo-tag')!.textContent = TOPOLOGY_SHORT_TAGS[activeTopology];
   document.getElementById('sum-flow-m')!.textContent = `${ev.materialFlowMeters} m`;
   document.getElementById('sum-walk-m')!.textContent = `${ev.operatorWalkMeters} m`;
   document.getElementById('sum-capex')!.textContent = `$${ev.totalCapexKUsd.toLocaleString()}k`;
-  document.getElementById('sum-operators')!.textContent = `${ev.totalOperators} 명`;
+  document.getElementById('sum-operators')!.textContent =
+    `${ev.totalOperators}명 (가공 ${ev.machiningOperators} / 조립 ${ev.assemblyOperators})`;
   document.getElementById('sum-jph')!.textContent =
     `${ev.bottleneckSec.toFixed(1)}s · ${ev.estimatedJph} 대/h`;
   document.getElementById('sum-util')!.textContent = `${ev.floorUtilizationPct}%`;
+
+  const equipEl = document.getElementById('dchk-equip')!;
+  equipEl.textContent =
+    `✓ 선행생기 분배 전공정 반영 완료 (블록 ${blockList.length} · 헤드 ${headList.length} · 조립+EOL ${assyList.length})`;
+
+  const sepEl = document.getElementById('dchk-sep')!;
+  sepEl.className = ev.isWetCleanSeparated ? 'chk-ok' : 'chk-err';
+  sepEl.textContent = ev.isWetCleanSeparated
+    ? '✓ 습식 가공동(A·B) ↔ 청정 조립동(C) 격벽·세척기 분리 적합'
+    : '✕ 습식 가공 ↔ 청정 조립 구역 혼재 감지 (위치 조정 필요)';
 
   const aisleEl = document.getElementById('dchk-aisle')!;
   const ok = ev.clearanceConflicts.length === 0;
@@ -583,10 +754,10 @@ function renderDeployTab(): void {
     ? '현업생기 설비·레이아웃 확정 & PLANT 04 배치'
     : '레이아웃 간섭 해소 후 배치 확정 가능';
 
-  render2DBlueprint(ev);
+  render2DBlueprint();
 }
 
-function render2DBlueprint(_ev: ReturnType<typeof evaluateLayout>): void {
+function render2DBlueprint(): void {
   const bp = document.getElementById('blueprint-canvas') as HTMLCanvasElement;
   const ctx = bp.getContext('2d')!;
   const w = bp.width;
@@ -601,73 +772,69 @@ function render2DBlueprint(_ev: ReturnType<typeof evaluateLayout>): void {
   const scX = (w - 20) / 44;
   const scY = (h - 16) / 34;
 
-  // Factory Outer Boundary
-  ctx.strokeStyle = 'rgba(89, 169, 212, 0.45)';
-  ctx.lineWidth = 1.5;
+  // Hall outer boundary
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 1.2;
   ctx.strokeRect(10, 8, w - 20, h - 16);
 
+  // Separated Shop Floor Zone Rects
+  const mRect = anchors.machiningZoneRect;
+  ctx.fillStyle = 'rgba(78, 168, 222, 0.16)';
+  ctx.strokeStyle = 'rgba(78, 168, 222, 0.55)';
+  ctx.fillRect(toX(mRect.minX), toY(mRect.minZ), (mRect.maxX - mRect.minX) * scX, (mRect.maxZ - mRect.minZ) * scY);
+  ctx.strokeRect(toX(mRect.minX), toY(mRect.minZ), (mRect.maxX - mRect.minX) * scX, (mRect.maxZ - mRect.minZ) * scY);
+
+  const aRect = anchors.assemblyZoneRect;
+  ctx.fillStyle = 'rgba(88, 196, 124, 0.16)';
+  ctx.strokeStyle = 'rgba(88, 196, 124, 0.55)';
+  ctx.fillRect(toX(aRect.minX), toY(aRect.minZ), (aRect.maxX - aRect.minX) * scX, (aRect.maxZ - aRect.minZ) * scY);
+  ctx.strokeRect(toX(aRect.minX), toY(aRect.minZ), (aRect.maxX - aRect.minX) * scX, (aRect.maxZ - aRect.minZ) * scY);
+
   // Mezzanine Control Room
-  ctx.fillStyle = 'rgba(89, 169, 212, 0.16)';
+  ctx.fillStyle = 'rgba(89, 169, 212, 0.14)';
   ctx.fillRect(toX(-4.6), toY(-16.2), 11.2 * scX, 6.0 * scY);
   ctx.fillStyle = '#7fbce0';
-  ctx.font = '9px Noto Sans KR, sans-serif';
-  ctx.fillText('2F 관제실', toX(-1.5), toY(-12.6));
+  ctx.font = '8px Noto Sans KR, sans-serif';
+  ctx.fillText('2F 관제실', toX(-1.4), toY(-12.6));
 
   // Forklift Highway
   ctx.fillStyle = 'rgba(229, 169, 60, 0.12)';
-  ctx.fillRect(toX(-16), toY(3.5), 32 * scX, 4.1 * scY);
-  ctx.fillStyle = '#c49641';
-  ctx.fillText('지게차 물류 통로', toX(-3.8), toY(5.9));
+  ctx.fillRect(toX(-13), toY(3.4), 26 * scX, 4.4 * scY);
 
-  // Inbound & Outbound Docks
-  ctx.fillStyle = 'rgba(88, 196, 124, 0.2)';
-  ctx.fillRect(toX(-20.5), toY(6.5), 6.8 * scX, 8.5 * scY);
-  ctx.fillStyle = '#7adba0';
-  ctx.fillText('입고도크', toX(-19.5), toY(11.2));
-
-  ctx.fillStyle = 'rgba(223, 75, 64, 0.22)';
-  ctx.fillRect(toX(15.8), toY(7.2), 5.4 * scX, 4.8 * scY);
-  ctx.fillStyle = '#f29c94';
-  ctx.fillText('출하트럭', toX(16.2), toY(10.0));
-
-  // Flow Lines
-  const byId = new Map<MEStationId, MEStationDesign>();
-  stations.forEach((s) => byId.set(s.id, s));
-  const st10 = byId.get('st10_block_cnc')!;
-  const st20 = byId.get('st20_head_cnc')!;
-  const st30 = byId.get('st30_short_block')!;
-  const st40 = byId.get('st40_long_block')!;
-  const st50 = byId.get('st50_dress_up')!;
-  const st60 = byId.get('st60_eol_test')!;
-
-  const segs =
-    activeTopology === 't_subline_merge'
-      ? [
-          [hopperPos, st10],
-          [st10, st30],
-          [st30, st40],
-          [st20, st40],
-          [st40, st50],
-          [st50, st60],
-          [st60, stagingPos],
-        ]
-      : [
-          [hopperPos, st10],
-          [st10, st20],
-          [st20, st30],
-          [st30, st40],
-          [st40, st50],
-          [st50, st60],
-          [st60, stagingPos],
-        ];
-
-  ctx.strokeStyle = '#58c47c';
-  ctx.lineWidth = 1.8;
-  for (const [a, b] of segs) {
+  // Partition Walls
+  ctx.strokeStyle = '#9ce6ff';
+  ctx.lineWidth = 2.6;
+  for (const pw of anchors.partitionWalls) {
     ctx.beginPath();
-    ctx.moveTo(toX(a.x), toY(a.z));
-    ctx.lineTo(toX(b.x), toY(b.z));
+    ctx.moveTo(toX(pw.x1), toY(pw.z1));
+    ctx.lineTo(toX(pw.x2), toY(pw.z2));
     ctx.stroke();
+  }
+
+  // Separate Line Flow Polylines
+  const { blockList, headList, assyList } = splitStationsByLine(stations);
+  const drawPoly = (pts: Array<{ x: number; z: number }>, color: string, width: number, dashed = false) => {
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    if (dashed) ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    pts.forEach((p, idx) => {
+      if (idx === 0) ctx.moveTo(toX(p.x), toY(p.z));
+      else ctx.lineTo(toX(p.x), toY(p.z));
+    });
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawPoly([anchors.blockHopperPos, ...blockList, anchors.blockWasherPos], '#4ea8de', 1.8);
+  drawPoly([anchors.headLoaderPos, ...headList, anchors.headWasherPos], '#9b85f5', 1.8);
+  if (assyList.length > 0) {
+    drawPoly([anchors.blockWasherPos, assyList[0]], '#f3c64f', 1.2, true);
+    const headMarriage = assyList.find((s) => s.id === 'assy_head') ?? assyList[0];
+    drawPoly([anchors.headWasherPos, headMarriage], '#f3c64f', 1.2, true);
+    drawPoly([...assyList, anchors.stagingPos], '#58c47c', 1.8);
   }
 
   // Stations
@@ -675,25 +842,26 @@ function render2DBlueprint(_ev: ReturnType<typeof evaluateLayout>): void {
     const m = computeStationMetrics(s);
     const sx = toX(s.x);
     const sy = toY(s.z);
-    const rw = Math.max(18, m.widthM * scX);
-    const rh = Math.max(13, m.depthM * scY);
+    const rw = Math.max(13, m.widthM * scX);
+    const rh = Math.max(10, m.depthM * scY);
 
     ctx.fillStyle =
-      s.grade === 'full_auto'
-        ? '#255a7a'
-        : s.grade === 'semi_auto'
-          ? '#6e531d'
-          : '#235c3b';
-    ctx.strokeStyle = s.id === selectedStationId ? '#ffffff' : '#9ab0c7';
-    ctx.lineWidth = s.id === selectedStationId ? 1.8 : 1;
+      s.lineId === 'block_machining'
+        ? '#24587a'
+        : s.lineId === 'head_machining'
+          ? '#4b3b82'
+          : s.id === 'assy_eol_test'
+            ? '#7d5b1e'
+            : '#1f613b';
+    ctx.strokeStyle = s.id === selectedStationId ? '#ffffff' : 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = s.id === selectedStationId ? 1.8 : 0.8;
     ctx.fillRect(sx - rw * 0.5, sy - rh * 0.5, rw, rh);
     ctx.strokeRect(sx - rw * 0.5, sy - rh * 0.5, rw, rh);
 
-    const cat = ME_STATION_CATALOG.find((c) => c.id === s.id)!;
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 8.5px JetBrains Mono, monospace';
+    ctx.font = 'bold 7.2px JetBrains Mono, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(cat.opCode.replace('OP-', ''), sx, sy + 3);
+    ctx.fillText(getStationCompactCode(s), sx, sy + 2.5);
   }
   ctx.textAlign = 'left';
 }
@@ -732,42 +900,101 @@ document.querySelectorAll<HTMLButtonElement>('.me-tab').forEach((btn) => {
   });
 });
 
+// Re-sync from latest PE Process Plan
+document.getElementById('btn-resync-pe')?.addEventListener('click', () => {
+  pePlan = loadApprovedPEPlan();
+  refreshUpstreamHeader();
+  stations = buildMEStationsFromPEPlan(pePlan, stations);
+  const placed = applyTopologyCoordinates(stations, activeTopology);
+  stations = placed.stations;
+  anchors = placed.anchors;
+  if (!stations.some((s) => s.id === selectedStationId)) {
+    selectedStationId = stations[0].id;
+  }
+  rebuildSoloStation3D();
+  rebuildFullPlantLayout3D();
+  renderAllUI();
+  showToast('선행생기(pe.html) 최신 분배 공정 순서를 현업생기에 반영했습니다.', true);
+});
+
+// 3-Line Filter Tabs
+document.querySelectorAll<HTMLButtonElement>('#line-filter-bar .line-pill').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeLineFilter = btn.dataset.line as MELineId;
+    const firstInLine = stations
+      .filter((s) => s.lineId === activeLineFilter)
+      .sort((a, b) => a.lineSeqIndex - b.lineSeqIndex)[0];
+    if (firstInLine) {
+      selectedStationId = firstInLine.id;
+      rebuildSoloStation3D();
+      syncSelectionRing();
+    }
+    renderAllUI();
+  });
+});
+
+// Per-Line Batch Grade Buttons
+document.querySelectorAll<HTMLButtonElement>('[data-batch-grade]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const grade = btn.dataset.batchGrade as AutomationGrade;
+    stations
+      .filter((s) => s.lineId === activeLineFilter)
+      .forEach((st) => {
+        st.grade = grade;
+        if (grade === 'manual') {
+          st.safety = 'ergo_mat_andon';
+          st.feeding = 'agv_kitting';
+          st.pokayoke = 'barcode_sensor';
+        } else if (grade === 'semi_auto') {
+          st.safety = 'ergo_mat_andon';
+          st.feeding = 'transfer_conveyor';
+          st.pokayoke = 'barcode_sensor';
+        } else {
+          st.safety = st.id === 'assy_eol_test' ? 'light_curtain' : 'safety_fence';
+          st.feeding = 'transfer_conveyor';
+          st.fixture = 'hydraulic_auto';
+          st.pokayoke = 'vision_servo';
+        }
+      });
+    const placed = applyTopologyCoordinates(stations, activeTopology);
+    stations = placed.stations;
+    anchors = placed.anchors;
+    rebuildSoloStation3D();
+    rebuildFullPlantLayout3D();
+    renderAllUI();
+  });
+});
+
 // Whole-Line Quick Presets
 function applyLinePreset(mode: 'hybrid' | 'fullauto' | 'manual'): void {
-  document.querySelectorAll('#me-panel-equip > .me-card:first-child .seg-btn').forEach((b) =>
+  document.querySelectorAll('#preset-hybrid, #preset-fullauto, #preset-manual').forEach((b) =>
     b.classList.remove('active'),
   );
   document.getElementById(`preset-${mode}`)?.classList.add('active');
 
-  stations.forEach((st) => {
-    if (mode === 'fullauto') {
-      st.grade = 'full_auto';
-      st.fixture = 'hydraulic_auto';
-      st.feeding = 'transfer_conveyor';
-      st.pokayoke = 'vision_servo';
-      st.safety = st.id === 'st60_eol_test' ? 'light_curtain' : 'safety_fence';
-    } else if (mode === 'manual') {
-      st.grade = st.id === 'st10_block_cnc' ? 'semi_auto' : 'manual';
-      st.fixture = st.id.includes('cnc') ? 'manual_toggle' : 'rollover_stand';
-      st.feeding = 'agv_kitting';
-      st.pokayoke = 'manual_gauge';
-      st.safety = 'ergo_mat_andon';
-    } else {
-      const def = createDefaultMEStations().find((d) => d.id === st.id)!;
-      st.grade = def.grade;
-      st.fixture = def.fixture;
-      st.feeding = def.feeding;
-      st.pokayoke = def.pokayoke;
-      st.safety = def.safety;
-    }
-  });
+  if (mode === 'hybrid') {
+    stations = buildMEStationsFromPEPlan(pePlan);
+  } else {
+    stations.forEach((st) => {
+      if (mode === 'fullauto') {
+        st.grade = 'full_auto';
+        st.fixture = 'hydraulic_auto';
+        st.feeding = 'transfer_conveyor';
+        st.pokayoke = 'vision_servo';
+        st.safety = st.id === 'assy_eol_test' ? 'light_curtain' : 'safety_fence';
+      } else {
+        st.grade = st.lineId === 'block_machining' && st.lineSeqIndex === 0 ? 'semi_auto' : 'manual';
+        st.fixture = st.lineId === 'engine_assembly' ? 'rollover_stand' : 'manual_toggle';
+        st.feeding = 'agv_kitting';
+        st.pokayoke = 'manual_gauge';
+        st.safety = 'ergo_mat_andon';
+      }
+    });
+  }
 
-  // Automatically re-adapt coordinates for current topology
   const placed = applyTopologyCoordinates(stations, activeTopology);
   stations = placed.stations;
-  hopperPos = placed.hopperPos;
-  stagingPos = placed.stagingPos;
-
+  anchors = placed.anchors;
   rebuildSoloStation3D();
   rebuildFullPlantLayout3D();
   renderAllUI();
@@ -785,11 +1012,10 @@ document.querySelectorAll<HTMLButtonElement>('#grade-selector .seg-btn').forEach
     const grade = btn.dataset.grade as AutomationGrade;
     const st = stations.find((s) => s.id === selectedStationId)!;
     st.grade = grade;
-    // Smart ergonomic defaults when switching to Manual vs Full-Auto
     if (grade === 'manual') {
       st.safety = 'ergo_mat_andon';
       st.feeding = 'agv_kitting';
-      if (!st.id.includes('cnc')) st.fixture = 'rollover_stand';
+      if (st.lineId === 'engine_assembly') st.fixture = 'rollover_stand';
     } else if (grade === 'full_auto') {
       st.safety = 'safety_fence';
       st.feeding = 'transfer_conveyor';
@@ -833,19 +1059,17 @@ document.querySelectorAll<HTMLButtonElement>('#grade-selector .seg-btn').forEach
   renderAllUI();
 });
 
-// Auto-Generate Optimal Factory Layout (SLP Solver)
+// Auto-Generate Optimal 3-Line Separated Layout
 function runAutoOptimalLayout(): void {
   rankedCandidates = generateOptimalFactoryLayouts(stations, optGoal);
   const best = rankedCandidates[0];
   activeTopology = best.topology;
   stations = best.stations.map((s) => ({ ...s }));
-  hopperPos = { ...best.hopperPos };
-  stagingPos = { ...best.stagingPos };
+  anchors = structuredClone(best.anchors);
 
   rebuildFullPlantLayout3D();
   setViewportMode('layout');
 
-  // Switch console to Tab 2 so user sees the ranked SLP breakdown
   activeTab = 'layout';
   document.querySelectorAll('.me-tab').forEach((b) => {
     b.classList.toggle('active', (b as HTMLElement).dataset.tab === 'layout');
@@ -856,7 +1080,7 @@ function runAutoOptimalLayout(): void {
 
   renderAllUI();
   showToast(
-    `최적 레이아웃 생성 완료: ${TOPOLOGY_LABELS[best.topology]} (SLP ${best.score.totalScore}점)`,
+    `최적 분리 레이아웃 생성: ${TOPOLOGY_LABELS[best.topology]} (SLP ${best.score.totalScore}점)`,
     true,
   );
 }
@@ -869,10 +1093,10 @@ document.getElementById('btn-run-slp-optimizer')?.addEventListener('click', runA
   renderAllUI();
 });
 
-// Rotate & Nudge Selected Station on 3D Floor
+// Rotate & Nudge Selected Station
 document.getElementById('btn-rot-station')?.addEventListener('click', () => {
   const st = stations.find((s) => s.id === selectedStationId)!;
-  st.rotationY = ((st.rotationY + Math.PI * 0.5) % (Math.PI * 2));
+  st.rotationY = (st.rotationY + Math.PI * 0.5) % (Math.PI * 2);
   rebuildFullPlantLayout3D();
   if (vpMode !== 'layout') setViewportMode('layout');
   renderAllUI();
@@ -900,7 +1124,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach((btn) => {
   });
 });
 
-// 3D Raycast Station Picking in Plant Layout Mode
+// 3D Raycast Station Picking (syncs line filter tab automatically!)
 const raycaster = new THREE.Raycaster();
 const downPt = new THREE.Vector2();
 canvas.addEventListener('pointerdown', (e) => downPt.set(e.clientX, e.clientY));
@@ -918,10 +1142,14 @@ canvas.addEventListener('pointerup', (e) => {
     let cur: THREE.Object3D | null = h.object;
     while (cur && cur !== plantDynamicGroup) {
       if (cur.userData?.stationId) {
-        selectedStationId = cur.userData.stationId as MEStationId;
-        rebuildSoloStation3D();
-        syncSelectionRing();
-        renderAllUI();
+        const picked = stations.find((s) => s.id === cur!.userData.stationId);
+        if (picked) {
+          selectedStationId = picked.id;
+          activeLineFilter = picked.lineId;
+          rebuildSoloStation3D();
+          syncSelectionRing();
+          renderAllUI();
+        }
         return;
       }
       cur = cur.parent;
@@ -929,27 +1157,28 @@ canvas.addEventListener('pointerup', (e) => {
   }
 });
 
-// Final Deployment to PLANT 04 (index.html)!
+// Final Deployment to PLANT 04 (Schema v2)
 document.getElementById('btn-deploy-to-plant04')?.addEventListener('click', () => {
-  const ev = evaluateLayout(stations, activeTopology, hopperPos, stagingPos, optGoal);
+  const ev = evaluateLayout(stations, activeTopology, anchors, optGoal);
   if (ev.clearanceConflicts.length > 0) return;
 
-  const shortCodes: Record<LayoutTopologyId, string> = {
-    t_subline_merge: 'TMERGE',
-    u_cellular: 'UCELL',
-    spine_straight: 'SPINE',
-    l_segmented: 'LSEG',
-  };
-  const layoutCode = `ME-${shortCodes[activeTopology]}-${ev.totalScore}`;
+  const { blockList, headList, assyList } = splitStationsByLine(stations);
+  const tag = TOPOLOGY_SHORT_TAGS[activeTopology].replace('-', '');
+  const layoutCode = `ME-${tag}-${ev.totalScore}`;
 
   const payload: ApprovedMELayoutPlan = {
+    schemaVersion: ME_LAYOUT_SCHEMA_VERSION,
     approvedAt: new Date().toISOString(),
     layoutCode,
-    sourcePePlanCode: pePlan?.planCode ?? 'PE-STD-11OP',
+    sourcePePlanCode: pePlan?.planCode ?? 'PE-STD-20OP',
     topology: activeTopology,
     topologyNameKo: ev.topologyNameKo,
-    hopperPos: { ...hopperPos },
-    stagingPos: { ...stagingPos },
+    anchors: structuredClone(anchors),
+    lineCounts: {
+      block: blockList.length,
+      head: headList.length,
+      assembly: assyList.length,
+    },
     stations: stations.map((s) => ({ ...s })),
     metrics: ev,
   };
@@ -958,14 +1187,10 @@ document.getElementById('btn-deploy-to-plant04')?.addEventListener('click', () =
   badgeEl.textContent = `현장 배치됨 (${layoutCode})`;
   badgeEl.className = 'me-badge me-badge--approved';
 
-  const autoCnt = stations.filter((s) => s.grade === 'full_auto').length;
-  const semiCnt = stations.filter((s) => s.grade === 'semi_auto').length;
-  const manCnt = stations.filter((s) => s.grade === 'manual').length;
-
   document.getElementById('mod-layout-code')!.textContent = layoutCode;
   document.getElementById('mod-topo-name')!.textContent = ev.topologyNameKo;
   document.getElementById('mod-equip-mix')!.textContent =
-    `자동 ${autoCnt} · 반자동 ${semiCnt} · 수작업 ${manCnt} (상주 ${ev.totalOperators}명)`;
+    `블록 ${blockList.length} · 헤드 ${headList.length} · 조립 ${assyList.length} (가공 ${ev.machiningOperators} / 조립 ${ev.assemblyOperators}명)`;
   document.getElementById('mod-capex-jph')!.textContent =
     `$${ev.totalCapexKUsd.toLocaleString()}k · ${ev.estimatedJph} JPH`;
 
@@ -996,7 +1221,7 @@ function animate(): void {
       animateMEStation3D(h, dt, elapsed, true, false);
     }
     for (const fp of flowParticles) {
-      fp.u = (fp.u + dt * 0.45) % 1;
+      fp.u = (fp.u + dt * fp.speed) % 1;
       fp.curve.getPoint(fp.u, fp.mesh.position);
     }
     if (selectionRingMesh) {

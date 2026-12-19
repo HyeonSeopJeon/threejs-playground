@@ -416,8 +416,8 @@ function resolveInteraction(): {
           mobileLabel: '가공 정비',
           title:
             cnc.fault === 'overheat'
-              ? 'OP-10 블록 가공 설비 비상 냉각 및 리셋 (길게 누르기)'
-              : 'OP-10 블록 가공 설비 예방 냉각 밸브 개방 (길게 누르기)',
+              ? `${cnc.shortName} 비상 냉각 및 리셋 (길게 누르기)`
+              : `${cnc.shortName} 예방 냉각 밸브 개방 (길게 누르기)`,
           subtitle: `현재 온도 ${cnc.temp.toFixed(0)}°C — 호닝 공차 유지를 위해 냉각합니다.`,
           accent: cnc.fault === 'overheat' ? 'red' : 'amber',
           holdDuration: 0.95,
@@ -438,7 +438,7 @@ function resolveInteraction(): {
           id: 'repair-assembly',
           keyHint: 'E 홀드',
           mobileLabel: '조립 조치',
-          title: 'OP-30/40 블록·헤드 조립 토크/포카요케 리셋 (길게 누르기)',
+          title: `${assembly.shortName} 토크/포카요케 리셋 (길게 누르기)`,
           subtitle: '체결 이상을 복구하고 스테이션 안돈 경보를 해제합니다.',
           accent: 'red',
           holdDuration: 0.95,
@@ -460,7 +460,7 @@ function resolveInteraction(): {
         title: sim.linePowered
           ? 'I4 엔진 생산 라인 일시 정지'
           : `${sim.activeSpec.engineCode} 생산 라인 전원 투입 (START)`,
-        subtitle: '현업생기에서 배치한 6개 공정 설비 및 수작업 스테이션 라인을 가동합니다.',
+        subtitle: `현업생기 분리 배치 ${sim.placedStations.length}공정(가공A·가공B·조립C) 라인을 가동합니다.`,
         accent: sim.linePowered ? 'amber' : 'green',
         execute: () => {
           sim.toggleLinePower();
@@ -649,12 +649,8 @@ function tick(): void {
     beltSpeed: simOut.effectiveBeltSpeed,
     hopperCount: sim.hopperCount,
     linePowered: sim.linePowered,
-    cncWorking: simOut.cncWorking,
-    cncOverheated: simOut.cncOverheated,
-    assemblyFaulted: simOut.assemblyFaulted,
-    assemblyWorking: simOut.assemblyWorking,
-    dressupWorking: simOut.dressupWorking,
-    eolWorking: simOut.eolWorking,
+    workingStationIds: simOut.workingStationIds,
+    faultedStationIds: simOut.faultedStationIds,
     waypoint,
     pallets: sim.pallets,
   });
@@ -694,8 +690,11 @@ function tick(): void {
       forkliftZ: forklift.position.z,
       machines: sim.machines,
       placedStations: sim.placedStations,
-      flowPathPoints: world.flowPathPoints,
-      sublinePathPoints: world.sublinePathPoints,
+      blockFlowPoints: world.blockFlowPoints,
+      headFlowPoints: world.headFlowPoints,
+      assemblyFlowPoints: world.assemblyFlowPoints,
+      partitionWalls: world.activePartitionWalls,
+      anchors: world.anchors,
       pallets: sim.pallets,
       waypoint,
       time: elapsed,

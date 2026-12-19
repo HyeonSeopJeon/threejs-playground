@@ -1,8 +1,10 @@
 import { ActivePlantEngineSpec } from '../engine/i4SpecStore';
 import {
   computeStationMetrics,
+  LineAnchorSet,
   loadApprovedMELayout,
   MEStationDesign,
+  PartitionWallSpec,
 } from '../me/meTypes';
 import { loadApprovedPEPlan } from '../pe/peTypes';
 import {
@@ -561,21 +563,23 @@ export class HudController {
     const mePlan = loadApprovedMELayout();
     if (meLineEl) {
       if (mePlan) {
-        const autoC = mePlan.stations.filter((s) => s.grade === 'full_auto').length;
-        const semiC = mePlan.stations.filter((s) => s.grade === 'semi_auto').length;
-        const manC = mePlan.stations.filter((s) => s.grade === 'manual').length;
-        meLineEl.textContent = `✓ 03 현업생기 배치: ${mePlan.layoutCode} (${mePlan.topologyNameKo} · 자동${autoC}/반자동${semiC}/수작업${manC})`;
+        const lc = mePlan.lineCounts;
+        meLineEl.textContent = `✓ 03 현업생기 분리배치: ${mePlan.layoutCode} (${mePlan.topologyNameKo} · 블록 ${lc.block} / 헤드 ${lc.head} / 조립 ${lc.assembly})`;
         meLineEl.style.color = '#f3c64f';
 
-        const st10 = mePlan.stations.find((s) => s.id === 'st10_block_cnc');
-        const st40 = mePlan.stations.find((s) => s.id === 'st40_long_block');
+        const stCnc =
+          mePlan.stations.find((s) => s.id === 'blk_cyl_hone') ??
+          mePlan.stations.find((s) => s.lineId === 'block_machining');
+        const stAssy =
+          mePlan.stations.find((s) => s.id === 'assy_head') ??
+          mePlan.stations.find((s) => s.lineId === 'engine_assembly');
         const r1 = document.getElementById('scada-row1-title');
         const r2 = document.getElementById('scada-row2-title');
-        if (r1 && st10) r1.textContent = `OP-10 ${computeStationMetrics(st10).equipmentTitle}`;
-        if (r2 && st40) r2.textContent = `OP-40 ${computeStationMetrics(st40).equipmentTitle}`;
+        if (r1 && stCnc) r1.textContent = `${stCnc.opCode} ${computeStationMetrics(stCnc).equipmentTitle}`;
+        if (r2 && stAssy) r2.textContent = `${stAssy.opCode} ${computeStationMetrics(stAssy).equipmentTitle}`;
       } else {
         meLineEl.textContent =
-          '03 현업생기 설비·배치: T자형 서브라인 합류 표준 하이브리드 설비 배치 중 (현업생기에서 변경 가능)';
+          '03 현업생기 분리배치: 남북 동(棟) 완전 분리형 (가공A 6 · 가공B 5 · 조립C 10 = 21공정)';
         meLineEl.style.color = '#adb6c2';
       }
     }
@@ -599,10 +603,10 @@ export class HudController {
       chase_near: '3인칭 근접',
       chase_far: '3인칭 광각',
       tactical_high: '쿼터뷰',
-      cctv_1: 'CAM 01 // I4 ENGINE ASSEMBLY LINE',
-      cctv_2: 'CAM 02 // OP-10 5-AXIS CNC HONING',
-      cctv_3: 'CAM 03 // OP-30 16V HEAD ROBOT CELL',
-      cctv_4: 'CAM 04 // OP-80 EOL COLD-TEST & DOCK',
+      cctv_1: 'CAM 01 // 3-LINE SEPARATED OVERVIEW',
+      cctv_2: 'CAM 02 // LINE A BLOCK MACHINING',
+      cctv_3: 'CAM 03 // LINE C CLEAN ASSEMBLY',
+      cctv_4: 'CAM 04 // LINE C EOL COLD-TEST & DOCK',
     };
 
     this.camModeShortEl.textContent = isCctv ? mode.toUpperCase().replace('_', ' ') : names[mode];
@@ -747,8 +751,11 @@ export class HudController {
     forkliftZ: number;
     machines: MachineState[];
     placedStations?: MEStationDesign[];
-    flowPathPoints?: Array<{ x: number; z: number }>;
-    sublinePathPoints?: Array<{ x: number; z: number }> | null;
+    blockFlowPoints?: Array<{ x: number; z: number }>;
+    headFlowPoints?: Array<{ x: number; z: number }>;
+    assemblyFlowPoints?: Array<{ x: number; z: number }>;
+    partitionWalls?: PartitionWallSpec[];
+    anchors?: LineAnchorSet;
     pallets: CargoPallet[];
     waypoint: WaypointInfo | null;
     time: number;
@@ -777,6 +784,17 @@ export class HudController {
     ctx.fillRect(-22 * scale, -17 * scale, 44 * scale, 34 * scale);
     ctx.strokeRect(-22 * scale, -17 * scale, 44 * scale, 34 * scale);
 
+    // Wet Machining vs Clean Assembly Zone shading
+    if (params.anchors) {
+      const m = params.anchors.machiningZoneRect;
+      ctx.fillStyle = 'rgba(78, 168, 222, 0.14)';
+      ctx.fillRect(m.minX * scale, m.minZ * scale, (m.maxX - m.minX) * scale, (m.maxZ - m.minZ) * scale);
+
+      const a = params.anchors.assemblyZoneRect;
+      ctx.fillStyle = 'rgba(88, 196, 124, 0.14)';
+      ctx.fillRect(a.minX * scale, a.minZ * scale, (a.maxX - a.minX) * scale, (a.maxZ - a.minZ) * scale);
+    }
+
     ctx.fillStyle = 'rgba(229, 169, 60, 0.08)';
     ctx.fillRect(-19 * scale, 3.4 * scale, 38 * scale, 4.3 * scale);
 
@@ -792,41 +810,47 @@ export class HudController {
     ctx.fillStyle = 'rgba(229, 169, 60, 0.15)';
     ctx.fillRect(12.5 * scale, 4.5 * scale, 7.5 * scale, 9.5 * scale);
 
-    // Dynamic Shop-Floor ME Conveyor Spine & Sub-Line Polyline!
-    if (params.flowPathPoints && params.flowPathPoints.length > 1) {
-      ctx.strokeStyle = '#33465c';
-      ctx.lineWidth = 7;
+    // 3 Separated Conveyor Lines (Line A Blue / Line B Violet / Line C Green)
+    const drawRadarPoly = (pts: Array<{ x: number; z: number }> | undefined, color: string) => {
+      if (!pts || pts.length < 2) return;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4.5;
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      params.flowPathPoints.forEach((pt, idx) => {
+      pts.forEach((pt, idx) => {
         if (idx === 0) ctx.moveTo(pt.x * scale, pt.z * scale);
         else ctx.lineTo(pt.x * scale, pt.z * scale);
       });
       ctx.stroke();
+    };
+    drawRadarPoly(params.blockFlowPoints, 'rgba(78, 168, 222, 0.65)');
+    drawRadarPoly(params.headFlowPoints, 'rgba(155, 133, 245, 0.65)');
+    drawRadarPoly(params.assemblyFlowPoints, 'rgba(88, 196, 124, 0.65)');
 
-      if (params.sublinePathPoints && params.sublinePathPoints.length > 1) {
+    // Clean-Room Glass Partition Wall
+    if (params.partitionWalls) {
+      ctx.strokeStyle = '#9ce6ff';
+      ctx.lineWidth = 2.6;
+      for (const pw of params.partitionWalls) {
         ctx.beginPath();
-        params.sublinePathPoints.forEach((pt, idx) => {
-          if (idx === 0) ctx.moveTo(pt.x * scale, pt.z * scale);
-          else ctx.lineTo(pt.x * scale, pt.z * scale);
-        });
+        ctx.moveTo(pw.x1 * scale, pw.z1 * scale);
+        ctx.lineTo(pw.x2 * scale, pw.z2 * scale);
         ctx.stroke();
       }
-    } else {
-      ctx.fillStyle = '#2a3646';
-      ctx.fillRect(-12 * scale, -4.1 * scale, 26 * scale, 2.2 * scale);
     }
 
-    // Placed Station Footprints on Radar (color-tinted by Full-Auto / Semi-Auto / Manual!)
+    // All 21 Placed Station Footprints on Radar (color-coded by line!)
     if (params.placedStations) {
       for (const st of params.placedStations) {
         ctx.fillStyle =
-          st.grade === 'full_auto'
-            ? 'rgba(89, 169, 212, 0.45)'
-            : st.grade === 'semi_auto'
-              ? 'rgba(229, 169, 60, 0.45)'
-              : 'rgba(88, 196, 124, 0.48)';
-        ctx.fillRect(st.x * scale - 6, st.z * scale - 5, 12, 10);
+          st.lineId === 'block_machining'
+            ? 'rgba(78, 168, 222, 0.8)'
+            : st.lineId === 'head_machining'
+              ? 'rgba(155, 133, 245, 0.8)'
+              : st.id === 'assy_eol_test'
+                ? 'rgba(229, 169, 60, 0.85)'
+                : 'rgba(88, 196, 124, 0.82)';
+        ctx.fillRect(st.x * scale - 4, st.z * scale - 3.5, 8, 7);
       }
     }
 
@@ -950,18 +974,27 @@ export class HudController {
     ctx.restore();
 
     // Update Zone Name Label
-    this.radarZoneEl.textContent = this.resolveZoneName(params.focusX, params.focusZ);
+    this.radarZoneEl.textContent = this.resolveZoneName(
+      params.focusX,
+      params.focusZ,
+      params.anchors,
+    );
   }
 
-  private resolveZoneName(x: number, z: number): string {
+  private resolveZoneName(x: number, z: number, anchors?: LineAnchorSet): string {
     if (z < -9.5 && Math.abs(x) < 7.5) return '2층 중앙 관제실';
-    if (x < -11.5 && z > 4) return '주조 블록 입고 도크';
-    if (x > 11.5 && z > 3.5) return 'I4 엔진 출하 베이';
-    if (x < -8.5 && z < 2) return 'OP-10 블록 투입 호퍼';
-    if (x >= -8.5 && x < -2.0 && Math.abs(z + 3) < 5) return 'OP-10 5축 CNC 보링 셀';
-    if (x >= -2.0 && x < 4.0 && Math.abs(z + 3) < 5) return 'OP-30 16V 헤드 로봇 조립';
-    if (x >= 4.0 && x < 9.0 && Math.abs(z + 3) < 5) return 'OP-70 터보·흡배기 드레스업';
-    if (x >= 9.0 && Math.abs(z + 3) < 5) return 'OP-80 EOL 콜드테스트';
+    if (x < -12.5 && z > 5.0) return '주조 블록 입고 도크';
+    if (x > 13.5 && z > 5.0 && z < 13.0) return 'I4 엔진 출하 베이';
+    if (anchors) {
+      const m = anchors.machiningZoneRect;
+      if (x >= m.minX && x <= m.maxX && z >= m.minZ && z <= m.maxZ) {
+        return '습식 가공동 (가공A·B)';
+      }
+      const a = anchors.assemblyZoneRect;
+      if (x >= a.minX && x <= a.maxX && z >= a.minZ && z <= a.maxZ) {
+        return '청정 조립동 (조립C·EOL)';
+      }
+    }
     return '지게차 주 물류 통로';
   }
 }

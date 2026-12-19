@@ -261,6 +261,87 @@ export function buildI4WorkpieceVisual(
 }
 
 /**
+ * Builds a dedicated 16V DOHC Aluminum Cylinder Head workpiece on a carrier platen
+ * for Line B (Head Wet Machining Line) so machined heads are visually distinct from blocks.
+ */
+export function buildCylinderHeadWorkpieceVisual(
+  target: THREE.Group,
+  machined: boolean,
+): void {
+  while (target.children.length > 0) {
+    target.remove(target.children[0]);
+  }
+
+  const platen = new THREE.Mesh(
+    new THREE.BoxGeometry(1.06, 0.07, 0.78),
+    new THREE.MeshStandardMaterial({ color: '#202636', roughness: 0.55, metalness: 0.6 }),
+  );
+  platen.position.y = 0.035;
+  platen.castShadow = true;
+  target.add(platen);
+
+  const headRoot = new THREE.Group();
+  headRoot.position.y = 0.07;
+  target.add(headRoot);
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: machined ? '#cfd9e6' : '#7c8394',
+    roughness: machined ? 0.22 : 0.76,
+    metalness: machined ? 0.86 : 0.44,
+  });
+  const boreMat = new THREE.MeshStandardMaterial({
+    color: machined ? '#2c3547' : '#232833',
+    roughness: machined ? 0.28 : 0.88,
+    metalness: machined ? 0.8 : 0.2,
+  });
+  const bridgeMat = new THREE.MeshStandardMaterial({
+    color: machined ? '#9d8df2' : '#5e6575',
+    roughness: 0.38,
+    metalness: 0.68,
+  });
+
+  // Main pentroof aluminum head casting
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.24, 0.46), bodyMat);
+  body.position.y = 0.14;
+  body.castShadow = true;
+  headRoot.add(body);
+
+  // Side intake & exhaust port flange ribs
+  for (const sideZ of [-0.26, 0.26]) {
+    for (const px of [-0.28, -0.095, 0.095, 0.28]) {
+      const port = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.08, 12), boreMat);
+      port.rotation.x = Math.PI / 2;
+      port.position.set(px, 0.14, sideZ);
+      headRoot.add(port);
+    }
+  }
+
+  // Dual DOHC camshaft bearing bridges & 4 central spark plug wells
+  for (const bx of [-0.36, -0.18, 0, 0.18, 0.36]) {
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.11, 0.42), bridgeMat);
+    bridge.position.set(bx, 0.295, 0);
+    headRoot.add(bridge);
+  }
+  for (const cx of [-0.28, -0.095, 0.095, 0.28]) {
+    const plugWell = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.08, 10), boreMat);
+    plugWell.position.set(cx, 0.28, 0);
+    headRoot.add(plugWell);
+
+    // Dual valve spring bosses on intake & exhaust side
+    if (machined) {
+      for (const vz of [-0.14, 0.14]) {
+        const seat = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.032, 0.032, 0.05, 10),
+          new THREE.MeshStandardMaterial({ color: '#c4a66a', roughness: 0.28, metalness: 0.85 }),
+        );
+        seat.position.set(cx, 0.275, vz);
+        headRoot.add(seat);
+      }
+    }
+  }
+}
+
+/**
  * Builds a wooden pallet loaded with either 3 Raw Cast Aluminum I4 Blocks (Inbound)
  * or 1 Finished EOL-Passed 2.0L DOHC 16V I4 Engine in a Steel Shipping Cradle (Outbound).
  */

@@ -499,18 +499,91 @@ body {
   font-weight: 800;
 }
 
-/* 6-Station Selector Grid */
-.station-grid {
+.mt-6 {
+  margin-top: 6px;
+}
+
+.line-filter-bar {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.line-pill {
+  appearance: none;
+  cursor: pointer;
+  padding: 6px 4px;
+  background: #0f151d;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.line-pill[data-line='block_machining'].active {
+  background: rgba(78, 168, 222, 0.2);
+  border-color: #4ea8de;
+  color: #bce4ff;
+}
+
+.line-pill[data-line='head_machining'].active {
+  background: rgba(155, 133, 245, 0.22);
+  border-color: #9b85f5;
+  color: #dcd3ff;
+}
+
+.line-pill[data-line='engine_assembly'].active {
+  background: rgba(88, 196, 124, 0.2);
+  border-color: #58c47c;
+  color: #b4f5c8;
+}
+
+.line-batch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 7px;
+}
+
+.line-batch-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.mini-batch-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 3px 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-dim);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.mini-batch-btn:hover {
+  border-color: var(--amber);
+  color: var(--text-1);
+}
+
+/* Per-Line Operation Selector Grid */
+.station-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: 5px;
   margin-bottom: 7px;
+  max-height: 205px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .st-chip {
   appearance: none;
   cursor: pointer;
-  padding: 7px 6px;
+  padding: 6px 7px;
   background: #111821;
   border: 1px solid rgba(255, 255, 255, 0.1);
   text-align: left;

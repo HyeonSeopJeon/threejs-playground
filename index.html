@@ -47,7 +47,7 @@
         <div class="intro-kicker">POWERTRAIN MANUFACTURING DIVISION // PLANT 04 — I4 LINE</div>
         <h1 id="intro-title">I4 ENGINE PLANT</h1>
         <p class="intro-lead">
-          R&amp;D 연구소에서 검증 완료된 2.0L DOHC 16V 직렬 4기통 엔진을 양산 라인에 적용했습니다. 알루미늄 주조 블록 투입, OP-10 CNC 보링·호닝, OP-30 크랭크·16V 헤드 로봇 조립, OP-70 터보/흡배기 드레스업 및 OP-80 콜드테스트 출하를 운영하십시오.
+          선행생기에서 분배한 가공(블록·헤드) 및 조립(I4 9단계+EOL) 전 공정을 현업생기에서 습식 가공동(A·B)과 청정 조립동(C)으로 물리 분리하여 PLANT 04 현장에 배치했습니다.
         </p>
 
         <!-- Synced R&D Certified Engine Spec, 선행생기 Plan & 현업생기 Layout Banner -->
@@ -58,10 +58,10 @@
             <span id="intro-spec-stats">1,998cc (86.0×86.0mm) · 254 PS / 352 Nm</span>
           </div>
           <div id="intro-pe-plan-line" class="intro-spec-stats-sub">
-            02 선행생기 공정표: 표준 블록·헤드 가공 및 9단계 조립 루팅 적용 중
+            02 선행생기 공정표: 블록 6OP · 헤드 5OP · 조립 9단계 표준 루팅 적용 중
           </div>
           <div id="intro-me-layout-line" class="intro-spec-stats-sub">
-            03 현업생기 설비·배치: T자형 서브라인 합류 표준 하이브리드 설비 배치 중
+            03 현업생기 분리배치: 남북 동(棟) 완전 분리형 (가공A 6 · 가공B 5 · 조립C 10 = 21공정)
           </div>
         </div>
 
@@ -265,21 +265,21 @@
           <div class="machine-status-list">
             <div class="machine-row">
               <div class="machine-info">
-                <strong id="scada-row1-title">OP-10 5축 트윈스핀들 CNC 보링·호닝</strong>
+                <strong id="scada-row1-title">가공A 실린더 블록 보링·호닝</strong>
                 <span id="scada-press-temp" class="machine-metric">38°C · 정상 대기</span>
               </div>
               <button id="btn-remote-cool" class="scada-mini-btn" type="button">냉각/지원</button>
             </div>
             <div class="machine-row">
               <div class="machine-info">
-                <strong id="scada-row2-title">OP-30/40 블록·16V 헤드 조립</strong>
+                <strong id="scada-row2-title">조립C 16V 헤드 합체·체결</strong>
                 <span id="scada-welder-stat" class="machine-metric">대기 · 정상</span>
               </div>
               <button id="btn-remote-recal" class="scada-mini-btn" type="button">원격 리셋</button>
             </div>
             <div class="machine-row">
               <div class="machine-info">
-                <strong id="scada-row3-title">주조 블록 호퍼 &amp; OP-60 출하대기</strong>
+                <strong id="scada-row3-title">가공A 호퍼 &amp; 조립C 출하대기</strong>
                 <span id="scada-cargo-stat" class="machine-metric">블록 호퍼 2 · 출하대기 0</span>
               </div>
               <button id="btn-spawn-pallet" class="scada-mini-btn" type="button">블록 입고</button>

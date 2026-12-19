@@ -129,8 +129,12 @@
           <div id="me-panel-equip" class="me-panel">
             <div class="me-card">
               <div class="me-label-row">
+                <span id="pe-sync-summary" class="mono-cyan">선행생기 연동: 블록 6 · 헤드 5 · 조립+EOL 10</span>
+                <button id="btn-resync-pe" class="mini-action-btn" type="button">↻ 선행생기 재동기화</button>
+              </div>
+              <div class="me-label-row mt-6">
                 <span>전체 라인 구성 빠른 프리셋</span>
-                <span class="mono-muted">개별 커스텀 가능</span>
+                <span class="mono-muted">가공·조립 분리 적용</span>
               </div>
               <div class="segmented-3">
                 <button id="preset-hybrid" class="seg-btn active" type="button">표준 하이브리드</button>
@@ -141,8 +145,27 @@
 
             <div class="me-card">
               <div class="me-label-row">
-                <span>선행생기 분배 6대 공정 선택</span>
-                <strong id="equip-station-ct" class="mono-amber">CT 31.5s</strong>
+                <span>3개 분리 생산라인 · 공정 선택</span>
+                <strong id="equip-station-ct" class="mono-amber">CT 28.0s</strong>
+              </div>
+              <div class="line-filter-bar" id="line-filter-bar" role="group" aria-label="분리 라인 필터">
+                <button class="line-pill active" data-line="block_machining" type="button">
+                  가공A · 블록 <span id="cnt-line-block">(6)</span>
+                </button>
+                <button class="line-pill" data-line="head_machining" type="button">
+                  가공B · 헤드 <span id="cnt-line-head">(5)</span>
+                </button>
+                <button class="line-pill" data-line="engine_assembly" type="button">
+                  조립C · 엔진+EOL <span id="cnt-line-assy">(10)</span>
+                </button>
+              </div>
+              <div class="line-batch-row">
+                <span id="line-batch-label" class="mono-muted">현재 라인 일괄 적용:</span>
+                <div class="line-batch-btns">
+                  <button class="mini-batch-btn" data-batch-grade="full_auto" type="button">전체 자동</button>
+                  <button class="mini-batch-btn" data-batch-grade="semi_auto" type="button">전체 반자동</button>
+                  <button class="mini-batch-btn" data-batch-grade="manual" type="button">전체 수작업</button>
+                </div>
               </div>
               <div id="station-selector-grid" class="station-grid"></div>
               <p id="pe-source-desc" class="pe-source-desc"></p>
@@ -305,9 +328,10 @@
 
             <div class="me-card">
               <ul class="deploy-checklist">
-                <li id="dchk-equip" class="chk-ok">✓ 6대 분배 공정 설비 · 수작업 스테이션 제작 완료</li>
+                <li id="dchk-equip" class="chk-ok">✓ 선행생기 분배 전공정(블록·헤드·조립+EOL) 설비 제작 완료</li>
+                <li id="dchk-sep" class="chk-ok">✓ 습식 가공동(A·B) ↔ 청정 조립동(C) 격벽·세척기 분리 적합</li>
                 <li id="dchk-aisle" class="chk-ok">✓ 지게차 물류 통로 · 관제실 기둥 안전 간섭 0건</li>
-                <li id="dchk-flow" class="chk-ok">✓ 입고 도크 → 호퍼 → 6공정 → 출하 도크 동선 연결</li>
+                <li id="dchk-flow" class="chk-ok">✓ 블록·헤드 세척 버퍼 → AGV → 조립·EOL 동선 연결</li>
               </ul>
               <button id="btn-deploy-to-plant04" class="btn-deploy-plant" type="button">
                 현업생기 설비·레이아웃 확정 &amp; PLANT 04 배치
@@ -324,25 +348,25 @@
         <div class="me-modal-kicker">PLANT ENGINEERING DEPLOYMENT // SHOP-FLOOR READY</div>
         <h2 id="me-modal-title" class="me-modal-title">LAYOUT &amp; EQUIPMENT DEPLOYED</h2>
         <p class="me-modal-lead">
-          제작된 6대 공정 설비(자동화·반자동·수작업 워크스테이션)와 최적 공장 배치 레이아웃이 PLANT 04 실제 3D 현장에 설치되었습니다. 지금 바로 공장으로 이동해 지게차와 3인칭 오퍼레이터로 가동할 수 있습니다.
+          선행생기에서 분배된 모든 공정(블록 가공 · 헤드 가공 · 엔진 조립+EOL)의 설비/수작업 스테이션과 습식·청정 분리 레이아웃이 PLANT 04 실제 3D 현장에 설치되었습니다. 지금 바로 공장으로 이동해 지게차와 3인칭 오퍼레이터로 가동할 수 있습니다.
         </p>
 
         <div class="me-modal-specs">
           <div class="spec-row">
             <span>현업생기 배치 승인 코드</span>
-            <strong id="mod-layout-code">ME-I4-TMERGE-94</strong>
+            <strong id="mod-layout-code">ME-NSSHOPS-92</strong>
           </div>
           <div class="spec-row">
-            <span>적용 레이아웃 위상</span>
-            <strong id="mod-topo-name" class="val-cyan">T자형 서브라인 합류</strong>
+            <span>적용 분리 레이아웃 위상</span>
+            <strong id="mod-topo-name" class="val-cyan">남북 동(棟) 완전 분리형</strong>
           </div>
           <div class="spec-row">
-            <span>설비 / 수작업 인력 구성</span>
-            <strong id="mod-equip-mix">자동 3 · 반자동 2 · 수작업 1 (상주 4명)</strong>
+            <span>라인별 공정 · 인력 구성</span>
+            <strong id="mod-equip-mix">블록 6 · 헤드 5 · 조립 10 (가공 2 / 조립 7명)</strong>
           </div>
           <div class="spec-row">
             <span>총 투자비 · 시간당 생산성</span>
-            <strong id="mod-capex-jph" class="val-amber">$1,890k · 86.7 JPH</strong>
+            <strong id="mod-capex-jph" class="val-amber">$2,480k · 81.8 JPH</strong>
           </div>
         </div>
 
