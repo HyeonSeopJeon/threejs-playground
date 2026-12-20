@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { IndustrialSoundEngine } from './audio/sound';
 import { HeavyForklift } from './entities/forklift';
+import { NpcForkliftController } from './entities/npcForkliftAI';
 import { OperatorCharacter } from './entities/operator';
 import { FactorySimulation } from './sim/simulation';
 import { CameraMode, InteractionOption } from './types';
@@ -52,6 +53,7 @@ const world = new FactoryWorld(scene, textures);
 const particles = new IndustrialParticles(scene);
 const operator = new OperatorCharacter(scene);
 const forklift = new HeavyForklift(scene);
+const npcForklift = new NpcForkliftController();
 
 let cameraMode: CameraMode = 'chase_near';
 let cameraYaw = 0;
@@ -155,6 +157,11 @@ hud = new HudController(canvas, {
     sim.spawnPallet('raw_steel', -15.6, 8.2 + Math.random() * 3.2);
     sound.playCargoClank();
   },
+  onToggleNpcForklift: () => {
+    sound.unlock();
+    npcForklift.setEnabled(!npcForklift.enabled);
+    sound.playObjectiveChime();
+  },
   onTriggerDrillFault: () => {
     sound.unlock();
     sim.triggerDrillFault();
@@ -194,9 +201,11 @@ function resetEntitiesForNewSession(guided: boolean): void {
   operator.heading = Math.PI;
 
   forklift.occupied = false;
-  forklift.position.set(-12.2, 0, 6.4);
+  forklift.npcControlled = npcForklift.enabled;
+  forklift.position.set(-12.2, 0, 5.5);
   forklift.heading = -Math.PI * 0.5;
   forklift.speed = 0;
+  npcForklift.reset();
 
   cameraMode = 'chase_near';
   cameraYaw = 0;
@@ -625,6 +634,10 @@ function tick(): void {
     );
   }
 
+  const npcOut = simulationStarted
+    ? npcForklift.update(dt, elapsed, forklift, sim, world, world.colliders)
+    : { npcDriving: false, reversing: false };
+
   const { reversing } = forklift.update(
     dt,
     elapsed,
@@ -651,6 +664,7 @@ function tick(): void {
     linePowered: sim.linePowered,
     workingStationIds: simOut.workingStationIds,
     faultedStationIds: simOut.faultedStationIds,
+    stationCycleProgress: simOut.stationCycleProgress,
     waypoint,
     pallets: sim.pallets,
   });
@@ -660,7 +674,7 @@ function tick(): void {
     hud.setInteractionOption(option, vehicleHint);
 
     const faultMsg = sim.getActiveFaultMessage();
-    sound.updatePeriodicAlerts(dt, reversing, faultMsg !== null);
+    sound.updatePeriodicAlerts(dt, reversing || npcOut.reversing, faultMsg !== null);
 
     hud.updateCameraUi(cameraMode, sim.elapsedSeconds);
     hud.updateTelemetry({
@@ -673,6 +687,8 @@ function tick(): void {
       linePowered: sim.linePowered,
       machines: sim.machines,
       activeFaultMessage: faultMsg,
+      npcForkliftEnabled: npcForklift.enabled,
+      npcForkliftStatus: npcForklift.statusText,
     });
 
     const focusPos = operator.inForklift ? forklift.position : operator.position;

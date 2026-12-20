@@ -8,10 +8,12 @@ export class HeavyForklift {
   public speed = 0;
   public steerAngle = 0;
   public occupied = false;
+  public npcControlled = false;
   public loadedPallet: CargoPallet | null = null;
 
   private forkCarriage = new THREE.Group();
   private seatedDriverGroup = new THREE.Group();
+  private npcDriverGroup = new THREE.Group();
   private rearWheelL!: THREE.Mesh;
   private rearWheelR!: THREE.Mesh;
   private beaconLight!: THREE.PointLight;
@@ -84,6 +86,23 @@ export class HeavyForklift {
     this.seatedDriverGroup.add(driverHelmet);
     this.seatedDriverGroup.visible = false;
     this.group.add(this.seatedDriverGroup);
+
+    // Autonomous NPC Driver Visual (cyan safety vest + white helmet)
+    const npcTorso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.52, 0.26),
+      new THREE.MeshStandardMaterial({ color: '#399be0', roughness: 0.45 }),
+    );
+    npcTorso.position.set(0, 1.38, -0.28);
+    this.npcDriverGroup.add(npcTorso);
+
+    const npcHelmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 12, 10),
+      new THREE.MeshStandardMaterial({ color: '#eef4fa', roughness: 0.28 }),
+    );
+    npcHelmet.position.set(0, 1.78, -0.26);
+    this.npcDriverGroup.add(npcHelmet);
+    this.npcDriverGroup.visible = false;
+    this.group.add(this.npcDriverGroup);
 
     // Roll Cage Overhead Guard (ROPS)
     const postGeo = new THREE.BoxGeometry(0.08, 1.32, 0.08);
@@ -202,6 +221,53 @@ export class HeavyForklift {
     return pallet;
   }
 
+  public applyAutopilotDrive(
+    dt: number,
+    time: number,
+    targetSpeed: number,
+    targetSteer: number,
+    colliders: ColliderBox[],
+  ): { blocked: boolean } {
+    this.seatedDriverGroup.visible = false;
+    this.npcDriverGroup.visible = this.npcControlled;
+
+    this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 6));
+    this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, targetSteer, Math.min(1, dt * 8));
+
+    const moving = Math.abs(this.speed) > 0.08 || this.loadedPallet !== null;
+    this.beaconLight.intensity = moving ? 2.0 + Math.sin(time * 12) * 1.6 : 0.6;
+    this.headlightL.intensity = moving ? 6 : 0;
+
+    let blocked = false;
+    if (Math.abs(this.speed) > 0.02) {
+      const vx = Math.sin(this.heading) * this.speed * dt;
+      const vz = Math.cos(this.heading) * this.speed * dt;
+      const nx = THREE.MathUtils.clamp(this.position.x + vx, -20.2, 20.2);
+      const nz = THREE.MathUtils.clamp(this.position.z + vz, -9.2, 15.3);
+
+      if (!this.hitsCollider(nx, this.position.z, colliders)) {
+        this.position.x = nx;
+      } else {
+        blocked = true;
+      }
+      if (!this.hitsCollider(this.position.x, nz, colliders)) {
+        this.position.z = nz;
+      } else {
+        blocked = true;
+      }
+    }
+
+    this.rearWheelL.rotation.y = -this.steerAngle;
+    this.rearWheelR.rotation.y = -this.steerAngle;
+    const targetForkY = this.loadedPallet ? 0.62 : 0.12;
+    this.forkHeight = THREE.MathUtils.lerp(this.forkHeight, targetForkY, Math.min(1, dt * 6));
+    this.forkCarriage.position.y = this.forkHeight;
+
+    this.group.position.copy(this.position);
+    this.group.rotation.y = this.heading;
+    return { blocked };
+  }
+
   public update(
     dt: number,
     time: number,
@@ -209,6 +275,11 @@ export class HeavyForklift {
     colliders: ColliderBox[],
   ): { reversing: boolean } {
     this.seatedDriverGroup.visible = this.occupied;
+    this.npcDriverGroup.visible = !this.occupied && this.npcControlled;
+
+    if (!this.occupied && this.npcControlled) {
+      return { reversing: false };
+    }
 
     if (this.occupied) {
       // Throttle & Braking

@@ -4,6 +4,7 @@ import { ActivePlantEngineSpec, loadActiveEngineSpec } from '../engine/i4SpecSto
 import { splitStationsByLine } from '../me/meLayoutEngine';
 import {
   ApprovedMELayoutPlan,
+  computeStationMetrics,
   loadApprovedMELayout,
   MEStationDesign,
 } from '../me/meTypes';
@@ -37,11 +38,30 @@ interface PolylineParam {
   totalLength: number;
 }
 
-interface SimpleTrackItem {
+interface StationMark {
+  id: string;
+  u: number;
+  dwellDuration: number;
+  x: number;
+  z: number;
+  rotationY: number;
+}
+
+interface IndexingTrackItem {
   id: number;
   progress: number;
-  machined: boolean;
+  stationIdx: number; // 0..marks.length (marks.length = exiting)
+  state: 'moving' | 'processing';
+  dwellTimer: number;
+  completedOps: Set<string>;
   mesh: THREE.Group;
+}
+
+interface IndexingAssemblyItem extends WorkpieceItem {
+  stationIdx: number;
+  state: 'moving' | 'processing';
+  dwellTimer: number;
+  completedOps: Set<string>;
 }
 
 function buildPolyline(points: Array<{ x: number; z: number }>): PolylineParam {
@@ -89,7 +109,7 @@ function progressNearPoint(line: PolylineParam, target: { x: number; z: number }
       bestIdx = i;
     }
   }
-  return THREE.MathUtils.clamp(line.cumLengths[bestIdx] / line.totalLength, 0.05, 0.96);
+  return THREE.MathUtils.clamp(line.cumLengths[bestIdx] / line.totalLength, 0.01, 0.97);
 }
 
 export class FactorySimulation {
@@ -165,26 +185,24 @@ export class FactorySimulation {
     },
   ];
 
-  // Independent workpiece arrays across the 3 separated lines!
-  public blockWorkpieces: SimpleTrackItem[] = [];
-  public headWorkpieces: SimpleTrackItem[] = [];
-  public workpieces: WorkpieceItem[] = []; // Line C clean engine assembly items
+  public blockWorkpieces: IndexingTrackItem[] = [];
+  public headWorkpieces: IndexingTrackItem[] = [];
+  public workpieces: IndexingAssemblyItem[] = [];
   public pallets: CargoPallet[] = [];
 
   private blockLineParam: PolylineParam = buildPolyline([]);
   private headLineParam: PolylineParam = buildPolyline([]);
   private assyLineParam: PolylineParam = buildPolyline([]);
 
-  private blockStationMarks: Array<{ id: string; u: number }> = [];
-  private headStationMarks: Array<{ id: string; u: number }> = [];
-  private assyStationMarks: Array<{ id: string; u: number }> = [];
-  private assyStageMarks = { longBlockU: 0.45, dressedU: 0.72, eolU: 0.92 };
+  private blockStationMarks: StationMark[] = [];
+  private headStationMarks: StationMark[] = [];
+  private assyStationMarks: StationMark[] = [];
 
   private nextWorkpieceId = 1;
   private nextPalletId = 1;
-  private blockSpawnTimer = 0.6;
-  private headSpawnTimer = 1.0;
-  private assySpawnTimer = 1.2;
+  private blockSpawnTimer = 0.5;
+  private headSpawnTimer = 0.8;
+  private assySpawnTimer = 1.0;
   private sparkAccum = 0;
   private steamAccum = 0;
   private randomFaultCooldown = 30;
@@ -218,18 +236,22 @@ export class FactorySimulation {
     this.headLineParam = buildPolyline(this.world.headFlowPoints);
     this.assyLineParam = buildPolyline(this.world.assemblyFlowPoints);
 
-    this.blockStationMarks = blockList.map((st) => ({
-      id: st.id,
-      u: progressNearPoint(this.blockLineParam, st),
-    }));
-    this.headStationMarks = headList.map((st) => ({
-      id: st.id,
-      u: progressNearPoint(this.headLineParam, st),
-    }));
-    this.assyStationMarks = assyList.map((st) => ({
-      id: st.id,
-      u: progressNearPoint(this.assyLineParam, st),
-    }));
+    const makeMark = (line: PolylineParam, st: MEStationDesign): StationMark => {
+      const m = computeStationMetrics(st);
+      const dwellDuration = THREE.MathUtils.clamp(m.cycleTimeSec * 0.042, 0.95, 1.95);
+      return {
+        id: st.id,
+        u: progressNearPoint(line, st),
+        dwellDuration,
+        x: st.x,
+        z: st.z,
+        rotationY: st.rotationY,
+      };
+    };
+
+    this.blockStationMarks = blockList.map((st) => makeMark(this.blockLineParam, st));
+    this.headStationMarks = headList.map((st) => makeMark(this.headLineParam, st));
+    this.assyStationMarks = assyList.map((st) => makeMark(this.assyLineParam, st));
 
     const cncSt =
       blockList.find((s) => s.id === 'blk_cyl_hone') ??
@@ -251,24 +273,11 @@ export class FactorySimulation {
     this.keyCncStationId = cncSt.id;
     this.keyAssemblyStationId = assySt.id;
 
-    const longBlockSt = assyList.find((s) => s.id === 'assy_head') ?? assySt;
-    const dressedSt =
-      assyList.find((s) => s.id === 'assy_timing') ??
-      assyList.find((s) => s.id === 'assy_intake') ??
-      dressSt;
-
-    this.assyStageMarks = {
-      longBlockU: progressNearPoint(this.assyLineParam, longBlockSt),
-      dressedU: progressNearPoint(this.assyLineParam, dressedSt),
-      eolU: progressNearPoint(this.assyLineParam, eolSt),
-    };
-
     const setMachineCoord = (mId: MachineState['id'], st: MEStationDesign) => {
       const m = this.machines.find((item) => item.id === mId)!;
       m.position.set(st.x, 0, st.z);
       m.name = `${st.opCode} ${st.name}`;
       m.shortName = `${st.opCode} ${st.shortName}`;
-      // Local operator side (+Z rotated by st.rotationY) clamped safely inside hall bounds
       const ix = THREE.MathUtils.clamp(st.x + Math.sin(st.rotationY) * 1.65, -20.2, 20.2);
       const iz = THREE.MathUtils.clamp(st.z + Math.cos(st.rotationY) * 1.65, -9.2, 15.6);
       m.interactPos.set(ix, 0, iz);
@@ -305,10 +314,10 @@ export class FactorySimulation {
     this.machinedHeadBuffer = 2;
     this.linePowered = !guidedShift;
     this.lineSpeed = 1.0;
-    this.blockSpawnTimer = 0.5;
-    this.headSpawnTimer = 0.9;
-    this.assySpawnTimer = 1.1;
-    this.randomFaultCooldown = 28;
+    this.blockSpawnTimer = 0.4;
+    this.headSpawnTimer = 0.7;
+    this.assySpawnTimer = 0.9;
+    this.randomFaultCooldown = 30;
     this.shiftCompletionShown = false;
 
     for (const m of this.machines) {
@@ -327,9 +336,78 @@ export class FactorySimulation {
         this.world.stagingPos.x,
         THREE.MathUtils.clamp(this.world.stagingPos.z + 0.5, -9, 15.2),
       );
+      this.seedInitialIndexingWorkpieces();
     }
 
     this.setPhase(guidedShift ? 'boot_line' : 'free_shift');
+  }
+
+  private seedInitialIndexingWorkpieces(): void {
+    // Immediately place workpieces dwelling inside stations so users see active tooling on frame 1!
+    for (const idx of [0, 2]) {
+      const m = this.blockStationMarks[idx];
+      if (!m) continue;
+      const done = new Set<string>(this.blockStationMarks.slice(0, idx).map((s) => s.id));
+      const mesh = this.world.createProgressiveBlockMesh(done);
+      mesh.scale.setScalar(0.84);
+      this.world.group.add(mesh);
+      this.blockWorkpieces.push({
+        id: this.nextWorkpieceId++,
+        progress: m.u,
+        stationIdx: idx,
+        state: 'processing',
+        dwellTimer: 0.2,
+        completedOps: done,
+        mesh,
+      });
+    }
+    for (const idx of [0, 2]) {
+      const m = this.headStationMarks[idx];
+      if (!m) continue;
+      const done = new Set<string>(this.headStationMarks.slice(0, idx).map((s) => s.id));
+      const mesh = this.world.createProgressiveHeadMesh(done);
+      mesh.scale.setScalar(0.84);
+      this.world.group.add(mesh);
+      this.headWorkpieces.push({
+        id: this.nextWorkpieceId++,
+        progress: m.u,
+        stationIdx: idx,
+        state: 'processing',
+        dwellTimer: 0.35,
+        completedOps: done,
+        mesh,
+      });
+    }
+    for (const idx of [0, 3, 6]) {
+      const m = this.assyStationMarks[idx];
+      if (!m) continue;
+      const done = new Set<string>(
+        this.assyStationMarks
+          .slice(0, idx)
+          .map((s) => s.id.replace(/^assy_/, '')),
+      );
+      const mesh = this.world.createProgressiveAssemblyMesh(
+        done,
+        false,
+        this.activeSpec.aspiration,
+      );
+      mesh.scale.setScalar(0.84);
+      this.world.group.add(mesh);
+      this.workpieces.push({
+        id: this.nextWorkpieceId++,
+        progress: m.u,
+        stage: 'machined_block',
+        processedCnc: true,
+        processedAssembly: idx > 4,
+        processedDressUp: idx > 7,
+        processedEol: false,
+        stationIdx: idx,
+        state: 'processing',
+        dwellTimer: 0.3,
+        completedOps: done,
+        mesh,
+      });
+    }
   }
 
   public setPhase(next: MissionPhaseId): void {
@@ -349,7 +427,7 @@ export class FactorySimulation {
     } else if (next === 'forklift_supply') {
       this.events.onMissionChanged(
         'I4 SHIFT OBJECTIVE 02 / 04',
-        '입고 도크의 <span class="hl-cyan">지게차 [F]</span>에 탑승해 <span class="hl-green">알루미늄 주조 블록</span>을 적재하고 <span class="hl-yellow">가공A 투입 호퍼</span>로 운반하십시오.',
+        '<span class="hl-cyan">NPC 자동 지게차</span>가 블록을 자동 공급 중입니다. 직접 운전하려면 <span class="hl-yellow">[F] 탑승</span>하십시오.',
       );
     } else if (next === 'resolve_incident') {
       const cnc = this.machines.find((m) => m.id === 'cnc')!;
@@ -365,7 +443,7 @@ export class FactorySimulation {
     } else {
       this.events.onMissionChanged(
         `FREE OPS // ${specShort}`,
-        '3개 분리 라인 가동 중 — <span class="hl-green">가공A 블록 보충</span>, <span class="hl-red">가공·조립 경보 복구</span>, <span class="hl-yellow">조립C 완조립 엔진 출하</span>를 진행하십시오.',
+        '3개 분리 라인 · <span class="hl-cyan">NPC 지게차 자동공급</span> 가동 중 — <span class="hl-yellow">공정별 정지·가공·조립</span>과 <span class="hl-red">경보 복구</span>를 확인하십시오.',
       );
     }
   }
@@ -603,6 +681,7 @@ export class FactorySimulation {
     effectiveBeltSpeed: number;
     workingStationIds: Set<string>;
     faultedStationIds: Set<string>;
+    stationCycleProgress: Map<string, number>;
     outboundReadyCount: number;
   } {
     this.elapsedSeconds += dt;
@@ -643,13 +722,14 @@ export class FactorySimulation {
     ) {
       this.randomFaultCooldown -= dt * (this.lineSpeed > 1.2 ? 1.65 : 0.85);
       if (this.randomFaultCooldown <= 0) {
-        this.randomFaultCooldown = 34 + Math.random() * 16;
+        this.randomFaultCooldown = 36 + Math.random() * 18;
         this.triggerDrillFault();
       }
     }
 
     const workingStationIds = new Set<string>();
     const faultedStationIds = new Set<string>();
+    const stationCycleProgress = new Map<string, number>();
     if (cncFaulted) faultedStationIds.add(this.keyCncStationId);
     if (assyFaulted) faultedStationIds.add(this.keyAssemblyStationId);
 
@@ -658,127 +738,172 @@ export class FactorySimulation {
     dressup.isWorking = false;
     eol.isWorking = false;
 
-    // ---------------------------------------------------------
-    // 1) LINE A: Cylinder Block Wet Machining Loop
-    // ---------------------------------------------------------
-    if (this.linePowered && !cncFaulted && this.hopperCount > 0) {
+    const advanceSimpleLine = (
+      items: IndexingTrackItem[],
+      marks: StationMark[],
+      lineParam: PolylineParam,
+      lineFaulted: boolean,
+      isBlock: boolean,
+    ): IndexingTrackItem[] => {
+      const finished: IndexingTrackItem[] = [];
+      for (const item of items) {
+        if (item.state === 'processing') {
+          const mark = marks[item.stationIdx];
+          if (!mark) {
+            item.state = 'moving';
+            continue;
+          }
+          if (this.linePowered && !lineFaulted) {
+            item.dwellTimer += dt * this.lineSpeed;
+          }
+          const u = THREE.MathUtils.clamp(item.dwellTimer / mark.dwellDuration, 0, 1);
+          workingStationIds.add(mark.id);
+          stationCycleProgress.set(mark.id, u);
+          item.progress = mark.u;
+
+          if (isBlock && this.linePowered && !lineFaulted) {
+            if (mark.id === this.keyCncStationId) cnc.isWorking = true;
+            this.sparkAccum += dt;
+            if (this.sparkAccum > 0.16) {
+              this.sparkAccum = 0;
+              this.particles.emitWeldingSparks(
+                new THREE.Vector3(mark.x, 1.32, mark.z),
+                2,
+              );
+            }
+          }
+
+          if (item.dwellTimer >= mark.dwellDuration) {
+            item.completedOps.add(mark.id);
+            if (isBlock) {
+              this.world.applyProgressiveBlockVisual(item.mesh, item.completedOps);
+              if (mark.id === this.keyCncStationId) {
+                cnc.temp = Math.min(105, cnc.temp + (this.lineSpeed > 1.2 ? 12 : 6));
+                if (cnc.temp >= 96) cnc.fault = 'overheat';
+              }
+            } else {
+              this.world.applyProgressiveHeadVisual(item.mesh, item.completedOps);
+            }
+            item.stationIdx += 1;
+            item.dwellTimer = 0;
+            item.state = 'moving';
+          }
+
+          item.mesh.position.set(mark.x, 0.8, mark.z);
+          item.mesh.rotation.y = mark.rotationY;
+        } else {
+          const isExiting = item.stationIdx >= marks.length;
+          const targetU = isExiting ? 1.0 : marks[item.stationIdx].u;
+          const targetOccupied =
+            !isExiting &&
+            items.some((other) => other !== item && other.stationIdx === item.stationIdx);
+
+          if (this.linePowered && !lineFaulted && !targetOccupied) {
+            const step = dt * (2.6 / lineParam.totalLength) * this.lineSpeed;
+            if (item.progress + step >= targetU) {
+              item.progress = targetU;
+              if (isExiting) {
+                finished.push(item);
+              } else {
+                item.state = 'processing';
+                item.dwellTimer = 0;
+              }
+            } else {
+              item.progress += step;
+            }
+          }
+
+          const p = samplePolyline(lineParam, item.progress);
+          item.mesh.position.set(p.x, 0.8, p.z);
+          item.mesh.rotation.y = p.yaw;
+        }
+      }
+      return finished;
+    };
+
+    // 1) LINE A: Cylinder Block Wet Machining (Stop & Process at every BLK-M1..M6!)
+    if (this.linePowered && !cncFaulted && this.hopperCount > 0 && this.blockStationMarks.length > 0) {
       this.blockSpawnTimer -= dt * this.lineSpeed;
-      const blocked = this.blockWorkpieces.some((w) => w.progress < 0.22);
-      if (this.blockSpawnTimer <= 0 && !blocked) {
+      const entryOccupied = this.blockWorkpieces.some((w) => w.stationIdx === 0);
+      if (this.blockSpawnTimer <= 0 && !entryOccupied) {
         this.hopperCount -= 1;
-        this.blockSpawnTimer = 3.8;
-        const mesh = this.world.createWorkpieceMesh(
-          'raw_block_casting',
-          this.activeSpec.aspiration,
-        );
+        this.blockSpawnTimer = 2.6;
+        const mesh = this.world.createProgressiveBlockMesh(new Set());
         mesh.scale.setScalar(0.84);
         this.world.group.add(mesh);
         this.blockWorkpieces.push({
           id: this.nextWorkpieceId++,
           progress: 0,
-          machined: false,
+          stationIdx: 0,
+          state: 'moving',
+          dwellTimer: 0,
+          completedOps: new Set(),
           mesh,
         });
       }
     }
-
-    const doneBlocks: SimpleTrackItem[] = [];
-    for (const bw of this.blockWorkpieces) {
-      if (this.linePowered && !cncFaulted) {
-        bw.progress += dt * (2.0 / this.blockLineParam.totalLength) * this.lineSpeed;
-      }
-      if (!bw.machined && bw.progress >= 0.45) {
-        bw.machined = true;
-        this.world.applyWorkpieceStageVisual(bw.mesh, 'machined_block', this.activeSpec.aspiration);
-        cnc.temp = Math.min(105, cnc.temp + (this.lineSpeed > 1.2 ? 12 : 6));
-        if (cnc.temp >= 96) cnc.fault = 'overheat';
-      }
-      const p = samplePolyline(this.blockLineParam, bw.progress);
-      bw.mesh.position.set(p.x, 0.8, p.z);
-      bw.mesh.rotation.y = p.yaw;
-
-      for (const sm of this.blockStationMarks) {
-        if (Math.abs(bw.progress - sm.u) < 0.08) {
-          workingStationIds.add(sm.id);
-          if (sm.id === this.keyCncStationId) {
-            cnc.isWorking = true;
-            this.sparkAccum += dt;
-            if (this.sparkAccum > 0.14) {
-              this.sparkAccum = 0;
-              this.particles.emitWeldingSparks(
-                new THREE.Vector3(p.x, 1.35, p.z),
-                3,
-              );
-            }
-          }
-        }
-      }
-      if (bw.progress >= 1.0) doneBlocks.push(bw);
-    }
+    const doneBlocks = advanceSimpleLine(
+      this.blockWorkpieces,
+      this.blockStationMarks,
+      this.blockLineParam,
+      cncFaulted,
+      true,
+    );
     for (const d of doneBlocks) {
       this.world.group.remove(d.mesh);
       this.blockWorkpieces = this.blockWorkpieces.filter((w) => w.id !== d.id);
       this.machinedBlockBuffer = Math.min(10, this.machinedBlockBuffer + 1);
     }
 
-    // ---------------------------------------------------------
-    // 2) LINE B: Cylinder Head Wet Machining Loop (Dedicated Heads!)
-    // ---------------------------------------------------------
-    if (this.linePowered) {
+    // 2) LINE B: Cylinder Head Wet Machining (Stop & Process at every HD-M1..M5!)
+    if (this.linePowered && this.headStationMarks.length > 0 && this.machinedHeadBuffer < 8) {
       this.headSpawnTimer -= dt * this.lineSpeed;
-      const blocked = this.headWorkpieces.some((w) => w.progress < 0.25);
-      if (this.headSpawnTimer <= 0 && !blocked && this.machinedHeadBuffer < 8) {
-        this.headSpawnTimer = 4.2;
-        const mesh = this.world.createHeadWorkpieceMesh(false);
+      const entryOccupied = this.headWorkpieces.some((w) => w.stationIdx === 0);
+      if (this.headSpawnTimer <= 0 && !entryOccupied) {
+        this.headSpawnTimer = 3.0;
+        const mesh = this.world.createProgressiveHeadMesh(new Set());
         mesh.scale.setScalar(0.84);
         this.world.group.add(mesh);
         this.headWorkpieces.push({
           id: this.nextWorkpieceId++,
           progress: 0,
-          machined: false,
+          stationIdx: 0,
+          state: 'moving',
+          dwellTimer: 0,
+          completedOps: new Set(),
           mesh,
         });
       }
     }
-
-    const doneHeads: SimpleTrackItem[] = [];
-    for (const hw of this.headWorkpieces) {
-      if (this.linePowered) {
-        hw.progress += dt * (1.85 / this.headLineParam.totalLength) * this.lineSpeed;
-      }
-      if (!hw.machined && hw.progress >= 0.45) {
-        hw.machined = true;
-        this.world.applyHeadWorkpieceVisual(hw.mesh, true);
-      }
-      const p = samplePolyline(this.headLineParam, hw.progress);
-      hw.mesh.position.set(p.x, 0.8, p.z);
-      hw.mesh.rotation.y = p.yaw;
-
-      for (const sm of this.headStationMarks) {
-        if (Math.abs(hw.progress - sm.u) < 0.09) {
-          workingStationIds.add(sm.id);
-        }
-      }
-      if (hw.progress >= 1.0) doneHeads.push(hw);
-    }
+    const doneHeads = advanceSimpleLine(
+      this.headWorkpieces,
+      this.headStationMarks,
+      this.headLineParam,
+      false,
+      false,
+    );
     for (const d of doneHeads) {
       this.world.group.remove(d.mesh);
       this.headWorkpieces = this.headWorkpieces.filter((w) => w.id !== d.id);
       this.machinedHeadBuffer = Math.min(10, this.machinedHeadBuffer + 1);
     }
 
-    // ---------------------------------------------------------
-    // 3) LINE C: Clean Engine Assembly + EOL Cold-Test Loop
-    // ---------------------------------------------------------
-    if (this.linePowered && !assyFaulted && this.machinedBlockBuffer > 0) {
+    // 3) LINE C: Clean Engine Assembly + EOL (Stop & Process at every SUB-01..09 + EOL-10!)
+    if (
+      this.linePowered &&
+      !assyFaulted &&
+      this.machinedBlockBuffer > 0 &&
+      this.assyStationMarks.length > 0
+    ) {
       this.assySpawnTimer -= dt * this.lineSpeed;
-      const blocked = this.workpieces.some((w) => w.progress < 0.14);
-      if (this.assySpawnTimer <= 0 && !blocked) {
+      const entryOccupied = this.workpieces.some((w) => w.stationIdx === 0);
+      if (this.assySpawnTimer <= 0 && !entryOccupied) {
         this.machinedBlockBuffer -= 1;
         if (this.machinedHeadBuffer > 0) this.machinedHeadBuffer -= 1;
-        this.assySpawnTimer = 4.6;
-        const mesh = this.world.createWorkpieceMesh(
-          'machined_block',
+        this.assySpawnTimer = 3.2;
+        const mesh = this.world.createProgressiveAssemblyMesh(
+          new Set(),
+          false,
           this.activeSpec.aspiration,
         );
         mesh.scale.setScalar(0.84);
@@ -791,55 +916,94 @@ export class FactorySimulation {
           processedAssembly: false,
           processedDressUp: false,
           processedEol: false,
-          cycleHold: 0,
+          stationIdx: 0,
+          state: 'moving',
+          dwellTimer: 0,
+          completedOps: new Set(),
           mesh,
         });
       }
     }
 
-    const doneEngines: WorkpieceItem[] = [];
-    const stMarks = this.assyStageMarks;
+    const doneEngines: IndexingAssemblyItem[] = [];
     for (const wp of this.workpieces) {
-      if (this.linePowered && !assyFaulted) {
-        wp.progress += dt * (2.2 / this.assyLineParam.totalLength) * this.lineSpeed;
-      }
-
-      if (!wp.processedAssembly && wp.progress >= stMarks.longBlockU) {
-        wp.processedAssembly = true;
-        wp.stage = 'long_block_assy';
-        this.world.applyWorkpieceStageVisual(wp.mesh, wp.stage, this.activeSpec.aspiration);
-        this.sound.playCargoClank();
-      }
-      if (!wp.processedDressUp && wp.progress >= stMarks.dressedU) {
-        wp.processedDressUp = true;
-        wp.stage = 'dressed_i4_engine';
-        this.world.applyWorkpieceStageVisual(wp.mesh, wp.stage, this.activeSpec.aspiration);
-      }
-      if (!wp.processedEol && wp.progress >= stMarks.eolU) {
-        wp.processedEol = true;
-        wp.stage = 'tested_i4_engine';
-        this.world.applyWorkpieceStageVisual(wp.mesh, wp.stage, this.activeSpec.aspiration);
-        this.sound.playObjectiveChime();
-      }
-
-      const p = samplePolyline(this.assyLineParam, wp.progress);
-      wp.mesh.position.set(p.x, 0.8, p.z);
-      wp.mesh.rotation.y = p.yaw;
-
-      for (const sm of this.assyStationMarks) {
-        if (Math.abs(wp.progress - sm.u) < 0.075) {
-          workingStationIds.add(sm.id);
-          if (sm.id === this.keyAssemblyStationId) assembly.isWorking = true;
+      if (wp.state === 'processing') {
+        const mark = this.assyStationMarks[wp.stationIdx];
+        if (!mark) {
+          wp.state = 'moving';
+          continue;
         }
-      }
-      if (Math.abs(wp.progress - stMarks.dressedU) < 0.08) dressup.isWorking = true;
-      if (Math.abs(wp.progress - stMarks.eolU) < 0.08) {
-        eol.isWorking = true;
-        const pulley = wp.mesh.getObjectByName('spin_pulley');
-        if (pulley) pulley.rotation.x += dt * 28;
-      }
+        if (this.linePowered && !assyFaulted) {
+          wp.dwellTimer += dt * this.lineSpeed;
+        }
+        const u = THREE.MathUtils.clamp(wp.dwellTimer / mark.dwellDuration, 0, 1);
+        workingStationIds.add(mark.id);
+        stationCycleProgress.set(mark.id, u);
+        wp.progress = mark.u;
 
-      if (wp.progress >= 1.0) doneEngines.push(wp);
+        if (mark.id === this.keyAssemblyStationId) assembly.isWorking = true;
+        if (mark.id === 'assy_exhaust_turbo') dressup.isWorking = true;
+        if (mark.id === 'assy_eol_test') {
+          eol.isWorking = true;
+          const pulley = wp.mesh.getObjectByName('spin_pulley');
+          if (pulley) pulley.rotation.x += dt * 32;
+        }
+
+        if (wp.dwellTimer >= mark.dwellDuration) {
+          const subKey = mark.id.replace(/^assy_/, '');
+          const isEol = mark.id === 'assy_eol_test';
+          wp.completedOps.add(subKey);
+          this.world.applyProgressiveAssemblyVisual(
+            wp.mesh,
+            wp.completedOps,
+            wp.completedOps.has('eol_test'),
+            this.activeSpec.aspiration,
+          );
+          if (mark.id === 'assy_head') {
+            wp.processedAssembly = true;
+            wp.stage = 'long_block_assy';
+            this.sound.playCargoClank();
+          } else if (mark.id === 'assy_exhaust_turbo') {
+            wp.processedDressUp = true;
+            wp.stage = 'dressed_i4_engine';
+          } else if (isEol) {
+            wp.processedEol = true;
+            wp.stage = 'tested_i4_engine';
+            this.sound.playObjectiveChime();
+          }
+          wp.stationIdx += 1;
+          wp.dwellTimer = 0;
+          wp.state = 'moving';
+        }
+
+        wp.mesh.position.set(mark.x, 0.8, mark.z);
+        wp.mesh.rotation.y = mark.rotationY;
+      } else {
+        const isExiting = wp.stationIdx >= this.assyStationMarks.length;
+        const targetU = isExiting ? 1.0 : this.assyStationMarks[wp.stationIdx].u;
+        const targetOccupied =
+          !isExiting &&
+          this.workpieces.some((other) => other !== wp && other.stationIdx === wp.stationIdx);
+
+        if (this.linePowered && !assyFaulted && !targetOccupied) {
+          const step = dt * (2.6 / this.assyLineParam.totalLength) * this.lineSpeed;
+          if (wp.progress + step >= targetU) {
+            wp.progress = targetU;
+            if (isExiting) {
+              doneEngines.push(wp);
+            } else {
+              wp.state = 'processing';
+              wp.dwellTimer = 0;
+            }
+          } else {
+            wp.progress += step;
+          }
+        }
+
+        const p = samplePolyline(this.assyLineParam, wp.progress);
+        wp.mesh.position.set(p.x, 0.8, p.z);
+        wp.mesh.rotation.y = p.yaw;
+      }
     }
 
     for (const done of doneEngines) {
@@ -867,6 +1031,7 @@ export class FactorySimulation {
       effectiveBeltSpeed: this.linePowered && !anyFault ? this.lineSpeed : 0,
       workingStationIds,
       faultedStationIds,
+      stationCycleProgress,
       outboundReadyCount,
     };
   }

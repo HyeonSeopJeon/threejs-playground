@@ -3,6 +3,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { loadActiveEngineSpec } from '../engine/i4SpecStore';
+import {
+  buildProgressiveBlockVisual,
+  buildProgressiveEngineAssemblyVisual,
+  buildProgressiveHeadVisual,
+} from '../engine/i4WorkpieceMesh';
 import { loadApprovedPEPlan } from '../pe/peTypes';
 import {
   applyTopologyCoordinates,
@@ -187,6 +192,26 @@ stationStudioRoot.add(studioRing);
 let soloHandle: MEStation3DHandle | null = null;
 let layoutHandles: MEStation3DHandle[] = [];
 let flowParticles: Array<{ curve: THREE.Curve<THREE.Vector3>; u: number; mesh: THREE.Mesh; speed: number }> = [];
+
+interface MEPreviewWorkpiece {
+  mesh: THREE.Group;
+  stationIdx: number; // 0..stations.length (stations.length = heading to exit)
+  state: 'moving' | 'processing';
+  x: number;
+  z: number;
+  yaw: number;
+  dwellTimer: number;
+  dwellDuration: number;
+  completedOps: Set<string>;
+}
+interface MEPreviewLineRunner {
+  lineId: MELineId;
+  entryPos: { x: number; z: number };
+  exitPos: { x: number; z: number };
+  stations: MEStationDesign[];
+  items: MEPreviewWorkpiece[];
+}
+let previewRunners: MEPreviewLineRunner[] = [];
 let selectionRingMesh!: THREE.Mesh;
 
 function buildPlantArchitecturalTwin(): void {
@@ -331,12 +356,27 @@ function rebuildSoloStation3D(): void {
     soloHandle = null;
   }
   const design = stations.find((s) => s.id === selectedStationId) ?? stations[0];
+  const precedingOpIds = stations
+    .filter((s) => s.lineId === design.lineId && s.lineSeqIndex < design.lineSeqIndex)
+    .map((s) => (design.lineId === 'engine_assembly' ? s.id.replace(/^assy_/, '') : s.id));
   soloHandle = buildMEStation3D(design, engineSpec.aspiration, {
     includeDemoWorkpiece: true,
     includePedestal: true,
     enableBeaconLight: true,
+    precedingOpIds,
   });
   stationStudioRoot.add(soloHandle.root);
+}
+
+function updatePreviewWorkpieceMesh(lineId: MELineId, item: MEPreviewWorkpiece): void {
+  if (lineId === 'block_machining') {
+    buildProgressiveBlockVisual(item.mesh, item.completedOps);
+  } else if (lineId === 'head_machining') {
+    buildProgressiveHeadVisual(item.mesh, item.completedOps);
+  } else {
+    const eolPassed = item.completedOps.has('eol_test');
+    buildProgressiveEngineAssemblyVisual(item.mesh, item.completedOps, eolPassed, engineSpec.aspiration);
+  }
 }
 
 function addFlowLink(
@@ -345,6 +385,7 @@ function addFlowLink(
   colorHex: string,
   radius: number,
   speed: number,
+  spawnOrb = false,
 ): void {
   const vA = new THREE.Vector3(pA.x, 0.36, pA.z);
   const vB = new THREE.Vector3(pB.x, 0.36, pB.z);
@@ -355,12 +396,14 @@ function addFlowLink(
   );
   plantDynamicGroup.add(tube);
 
-  const orb = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 2.1, 8, 8),
-    new THREE.MeshBasicMaterial({ color: '#ffffff' }),
-  );
-  plantDynamicGroup.add(orb);
-  flowParticles.push({ curve, u: Math.random(), mesh: orb, speed });
+  if (spawnOrb) {
+    const orb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.24, 0.34),
+      new THREE.MeshBasicMaterial({ color: '#f3c64f' }),
+    );
+    plantDynamicGroup.add(orb);
+    flowParticles.push({ curve, u: Math.random(), mesh: orb, speed });
+  }
 }
 
 function rebuildFullPlantLayout3D(): void {
@@ -369,6 +412,7 @@ function rebuildFullPlantLayout3D(): void {
   }
   layoutHandles = [];
   flowParticles = [];
+  previewRunners = [];
 
   // 1) Wet Machining Zone & Clean Assembly Zone Floor Overlays
   addZoneRectOverlay(
@@ -386,7 +430,7 @@ function rebuildFullPlantLayout3D(): void {
     '청정 조립동 (조립C I4 엔진 · EOL)',
   );
 
-  // 2) Clean-Room Glass Partition Wall(s) separating Wet Machining vs Clean Assembly
+  // 2) Clean-Room Glass Partition Wall(s)
   const mullionMat = new THREE.MeshStandardMaterial({
     color: '#2e3c4f',
     metalness: 0.7,
@@ -450,10 +494,10 @@ function rebuildFullPlantLayout3D(): void {
   makeAnchorBox(anchors.headWasherPos, [1.25, 1.65, 1.35], '#7a63cc');
   makeAnchorBox(anchors.stagingPos, [2.6, 0.14, 2.6], '#7a5a1e');
 
-  // 4) ALL 21 PE-Distributed Custom ME Stations (no per-station PointLights for 60fps!)
+  // 4) ALL 21 PE-Distributed Custom ME Stations (NO static demo workpiece — real indexing pieces enter!)
   for (const s of stations) {
     const h = buildMEStation3D(s, engineSpec.aspiration, {
-      includeDemoWorkpiece: true,
+      includeDemoWorkpiece: false,
       includePedestal: false,
       enableBeaconLight: false,
     });
@@ -464,7 +508,7 @@ function rebuildFullPlantLayout3D(): void {
     layoutHandles.push(h);
   }
 
-  // 5) 3 Separate Color-Coded Conveyor Flows + Dashed/Thin Amber Inter-Shop AGV Transfer Links
+  // 5) 3 Separate Color-Coded Conveyor Tracks + Amber AGV Shuttle Pods
   const { blockList, headList, assyList } = splitStationsByLine(stations);
 
   if (blockList.length > 0) {
@@ -483,19 +527,60 @@ function rebuildFullPlantLayout3D(): void {
     addFlowLink(headList[headList.length - 1], anchors.headWasherPos, '#9b85f5', 0.06, 0.55);
   }
 
-  // AGV inter-shop transfer routes from Washers -> Clean Assembly Shop
   if (assyList.length > 0) {
-    addFlowLink(anchors.blockWasherPos, assyList[0], '#f3c64f', 0.04, 0.25);
+    addFlowLink(anchors.blockWasherPos, assyList[0], '#f3c64f', 0.04, 0.2, true);
     const headMarriage = assyList.find((s) => s.id === 'assy_head') ?? assyList[0];
-    addFlowLink(anchors.headWasherPos, headMarriage, '#f3c64f', 0.04, 0.25);
-  }
+    addFlowLink(anchors.headWasherPos, headMarriage, '#f3c64f', 0.04, 0.2, true);
 
-  if (assyList.length > 0) {
     for (let i = 0; i < assyList.length - 1; i++) {
       addFlowLink(assyList[i], assyList[i + 1], '#58c47c', 0.065, 0.5);
     }
     addFlowLink(assyList[assyList.length - 1], anchors.stagingPos, '#e5a93c', 0.065, 0.5);
   }
+
+  // 6) Seed Real Stop-and-Process Indexing Workpieces on All 3 Separated Lines!
+  const seedLineRunner = (
+    lineId: MELineId,
+    entryPos: { x: number; z: number },
+    exitPos: { x: number; z: number },
+    list: MEStationDesign[],
+    seedIndices: number[],
+  ) => {
+    if (list.length === 0) return;
+    const runner: MEPreviewLineRunner = { lineId, entryPos, exitPos, stations: list, items: [] };
+    for (const sIdx of seedIndices) {
+      const clampedIdx = Math.min(sIdx, list.length - 1);
+      const st = list[clampedIdx];
+      const completedOps = new Set<string>();
+      for (let k = 0; k < clampedIdx; k++) {
+        const key = lineId === 'engine_assembly' ? list[k].id.replace(/^assy_/, '') : list[k].id;
+        completedOps.add(key);
+      }
+      const mesh = new THREE.Group();
+      mesh.scale.setScalar(0.84);
+      const item: MEPreviewWorkpiece = {
+        mesh,
+        stationIdx: clampedIdx,
+        state: 'processing',
+        x: st.x,
+        z: st.z,
+        yaw: st.rotationY,
+        dwellTimer: Math.random() * 0.6,
+        dwellDuration: 1.5,
+        completedOps,
+      };
+      updatePreviewWorkpieceMesh(lineId, item);
+      mesh.position.set(st.x, 0.8, st.z);
+      mesh.rotation.y = st.rotationY;
+      plantDynamicGroup.add(mesh);
+      runner.items.push(item);
+    }
+    previewRunners.push(runner);
+  };
+
+  seedLineRunner('block_machining', anchors.blockHopperPos, anchors.blockWasherPos, blockList, [0, 2, 4]);
+  seedLineRunner('head_machining', anchors.headLoaderPos, anchors.headWasherPos, headList, [0, 2, 4]);
+  seedLineRunner('engine_assembly', anchors.assemblyEntryPos, anchors.stagingPos, assyList, [0, 3, 6, 8]);
 
   syncSelectionRing();
 }
@@ -1215,10 +1300,90 @@ function animate(): void {
   const elapsed = clock.elapsedTime;
 
   if (vpMode === 'station' && soloHandle) {
-    animateMEStation3D(soloHandle, dt, elapsed, true, false);
+    const cycleU = (elapsed * 0.35) % 1;
+    animateMEStation3D(soloHandle, dt, elapsed, true, false, cycleU);
   } else if (vpMode === 'layout') {
+    const workingMap = new Map<string, number>();
+
+    for (const runner of previewRunners) {
+      const n = runner.stations.length;
+      if (n === 0) continue;
+
+      for (const item of runner.items) {
+        if (item.state === 'processing') {
+          const st = runner.stations[item.stationIdx];
+          if (!st) {
+            item.state = 'moving';
+            continue;
+          }
+          item.dwellTimer += dt;
+          const u = Math.min(1, item.dwellTimer / item.dwellDuration);
+          workingMap.set(st.id, u);
+          item.x = st.x;
+          item.z = st.z;
+          item.yaw = st.rotationY;
+
+          if (item.dwellTimer >= item.dwellDuration) {
+            const key =
+              runner.lineId === 'engine_assembly' ? st.id.replace(/^assy_/, '') : st.id;
+            item.completedOps.add(key);
+            updatePreviewWorkpieceMesh(runner.lineId, item);
+            item.stationIdx += 1;
+            item.dwellTimer = 0;
+            item.state = 'moving';
+          }
+        } else {
+          // Determine target station or exit anchor
+          const isExiting = item.stationIdx >= n;
+          const target = isExiting ? runner.exitPos : runner.stations[item.stationIdx];
+          // Wait if another workpiece currently occupies target station
+          const targetOccupied =
+            !isExiting &&
+            runner.items.some(
+              (other) => other !== item && other.stationIdx === item.stationIdx,
+            );
+          if (!targetOccupied) {
+            const dx = target.x - item.x;
+            const dz = target.z - item.z;
+            const dist = Math.hypot(dx, dz);
+            const moveStep = dt * 3.1;
+            if (dist <= moveStep) {
+              item.x = target.x;
+              item.z = target.z;
+              if (isExiting) {
+                // Loop back to entry as fresh raw part!
+                item.completedOps.clear();
+                updatePreviewWorkpieceMesh(runner.lineId, item);
+                item.x = runner.entryPos.x;
+                item.z = runner.entryPos.z;
+                item.stationIdx = 0;
+                item.state = 'moving';
+              } else {
+                const st = runner.stations[item.stationIdx];
+                item.yaw = st.rotationY;
+                item.state = 'processing';
+                item.dwellTimer = 0;
+              }
+            } else {
+              item.x += (dx / dist) * moveStep;
+              item.z += (dz / dist) * moveStep;
+              item.yaw = -Math.atan2(dz, dx);
+            }
+          }
+        }
+
+        item.mesh.position.set(item.x, 0.8, item.z);
+        item.mesh.rotation.y = item.yaw;
+      }
+    }
+
     for (const h of layoutHandles) {
-      animateMEStation3D(h, dt, elapsed, true, false);
+      const prog = workingMap.get(h.id);
+      if (prog !== undefined) {
+        animateMEStation3D(h, dt, elapsed, true, false, prog);
+      } else {
+        animateMEStation3D(h, dt, elapsed, false, false, -1);
+      }
     }
     for (const fp of flowParticles) {
       fp.u = (fp.u + dt * fp.speed) % 1;

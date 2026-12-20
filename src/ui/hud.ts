@@ -25,6 +25,7 @@ export interface HudCallbacks {
   onRemoteCool: () => void;
   onRemoteRecalibrate: () => void;
   onSpawnRawPallet: () => void;
+  onToggleNpcForklift: () => void;
   onTriggerDrillFault: () => void;
   onToggleAudio: () => boolean;
   onVehicleAction: () => void;
@@ -97,6 +98,8 @@ export class HudController {
   private scadaPressMetricEl: HTMLElement;
   private scadaWelderMetricEl: HTMLElement;
   private scadaCargoMetricEl: HTMLElement;
+  private scadaNpcStatEl: HTMLElement;
+  private scadaNpcBtn: HTMLButtonElement;
 
   private touchControlsEl: HTMLElement;
   private joyZoneEl: HTMLElement;
@@ -152,6 +155,8 @@ export class HudController {
     this.scadaPressMetricEl = document.getElementById('scada-press-temp')!;
     this.scadaWelderMetricEl = document.getElementById('scada-welder-stat')!;
     this.scadaCargoMetricEl = document.getElementById('scada-cargo-stat')!;
+    this.scadaNpcStatEl = document.getElementById('scada-npc-forklift-stat')!;
+    this.scadaNpcBtn = document.getElementById('btn-toggle-npc-forklift') as HTMLButtonElement;
 
     this.touchControlsEl = document.getElementById('touch-controls')!;
     this.joyZoneEl = document.getElementById('joystick-zone')!;
@@ -384,6 +389,9 @@ export class HudController {
     document.getElementById('btn-spawn-pallet')?.addEventListener('click', () => {
       this.callbacks.onSpawnRawPallet();
     });
+    this.scadaNpcBtn.addEventListener('click', () => {
+      this.callbacks.onToggleNpcForklift();
+    });
     document.getElementById('btn-drill-fault')?.addEventListener('click', () => {
       this.callbacks.onTriggerDrillFault();
     });
@@ -494,7 +502,8 @@ export class HudController {
       this.promptWrapEl.dataset.accent = 'cyan';
       this.promptKeyEl.textContent = 'F';
       this.promptTitleEl.textContent = vehicleHint.label;
-      this.promptSubEl.textContent = '중장비 물류 지게차를 운전하여 팔레트를 운송합니다.';
+      this.promptSubEl.textContent =
+        'NPC 자동공급 중 — [F] 탑승 시 플레이어가 직접 운전합니다 (하차 시 NPC 복귀).';
       this.repairWrapEl.classList.add('hidden');
 
       this.touchBtnAction.disabled = true;
@@ -640,6 +649,8 @@ export class HudController {
     linePowered: boolean;
     machines: MachineState[];
     activeFaultMessage: string | null;
+    npcForkliftEnabled: boolean;
+    npcForkliftStatus: string;
   }): void {
     this.cashEl.textContent = `$${params.revenue.toLocaleString()}`;
     this.quotaEl.textContent = `${params.shippedCount} / ${params.quotaTarget}`;
@@ -709,6 +720,9 @@ export class HudController {
     }
 
     this.scadaCargoMetricEl.textContent = `블록 호퍼 ${params.hopperCount} · 출하대기 ${params.outboundReadyCount}`;
+    this.scadaNpcStatEl.textContent = params.npcForkliftStatus;
+    this.scadaNpcStatEl.style.color = params.npcForkliftEnabled ? '#59c4ff' : '#adb6c2';
+    this.scadaNpcBtn.textContent = params.npcForkliftEnabled ? '자동 ON' : '자동 OFF';
   }
 
   public showShiftComplete(stats: {

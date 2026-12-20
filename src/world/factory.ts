@@ -4,6 +4,9 @@ import {
   buildCylinderHeadWorkpieceVisual,
   buildI4CargoPalletMesh,
   buildI4WorkpieceVisual,
+  buildProgressiveBlockVisual,
+  buildProgressiveEngineAssemblyVisual,
+  buildProgressiveHeadVisual,
 } from '../engine/i4WorkpieceMesh';
 import {
   applyTopologyCoordinates,
@@ -871,6 +874,45 @@ export class FactoryWorld {
     buildCylinderHeadWorkpieceVisual(g, machined);
   }
 
+  public createProgressiveBlockMesh(completedOpIds: ReadonlySet<string>): THREE.Group {
+    const g = new THREE.Group();
+    buildProgressiveBlockVisual(g, completedOpIds);
+    return g;
+  }
+
+  public applyProgressiveBlockVisual(g: THREE.Group, completedOpIds: ReadonlySet<string>): void {
+    buildProgressiveBlockVisual(g, completedOpIds);
+  }
+
+  public createProgressiveHeadMesh(completedOpIds: ReadonlySet<string>): THREE.Group {
+    const g = new THREE.Group();
+    buildProgressiveHeadVisual(g, completedOpIds);
+    return g;
+  }
+
+  public applyProgressiveHeadVisual(g: THREE.Group, completedOpIds: ReadonlySet<string>): void {
+    buildProgressiveHeadVisual(g, completedOpIds);
+  }
+
+  public createProgressiveAssemblyMesh(
+    installedSubIds: ReadonlySet<string>,
+    eolPassed: boolean,
+    aspiration: AspirationMode,
+  ): THREE.Group {
+    const g = new THREE.Group();
+    buildProgressiveEngineAssemblyVisual(g, installedSubIds, eolPassed, aspiration);
+    return g;
+  }
+
+  public applyProgressiveAssemblyVisual(
+    g: THREE.Group,
+    installedSubIds: ReadonlySet<string>,
+    eolPassed: boolean,
+    aspiration: AspirationMode,
+  ): void {
+    buildProgressiveEngineAssemblyVisual(g, installedSubIds, eolPassed, aspiration);
+  }
+
   public createCargoPalletMesh(
     kind: PalletKind,
     aspiration: AspirationMode,
@@ -886,6 +928,7 @@ export class FactoryWorld {
     linePowered: boolean;
     workingStationIds: Set<string>;
     faultedStationIds: Set<string>;
+    stationCycleProgress: Map<string, number>;
     waypoint: WaypointInfo | null;
     pallets: CargoPallet[];
   }): void {
@@ -906,11 +949,12 @@ export class FactoryWorld {
       );
     });
 
-    // Animate ALL placed stations across the 3 separated lines individually!
+    // Animate ALL placed stations with their exact operation cycleProgress (0..1)!
     for (const [id, handle] of this.stationHandles.entries()) {
       const faulted = params.faultedStationIds.has(id);
       const working = params.linePowered && !faulted && params.workingStationIds.has(id);
-      animateMEStation3D(handle, params.dt, params.time, working, faulted);
+      const cycleProg = params.stationCycleProgress.get(id) ?? -1;
+      animateMEStation3D(handle, params.dt, params.time, working, faulted, cycleProg);
     }
 
     // Waypoint Corona Pulse

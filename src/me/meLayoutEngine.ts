@@ -215,13 +215,13 @@ export function applyTopologyCoordinates(
           {
             x1: -12.4,
             z1: 9.2,
-            x2: 14.8,
+            x2: 13.4,
             z2: 9.2,
             labelKo: '고속 직선 조립동 방진 유리 격벽',
           },
         ],
         machiningZoneRect: { minX: -19.8, maxX: 7.4, minZ: -8.8, maxZ: 2.2 },
-        assemblyZoneRect: { minX: -12.4, maxX: 15.0, minZ: 9.4, maxZ: 16.2 },
+        assemblyZoneRect: { minX: -12.4, maxX: 13.8, minZ: 9.4, maxZ: 16.2 },
       },
     };
   }
